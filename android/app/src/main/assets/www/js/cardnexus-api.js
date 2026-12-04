@@ -40,10 +40,11 @@ function queryString(query) {
 }
 
 /**
- * Le client : `apiKey` (Bearer), `baseURL` (https://public-api.cardnexus.com/v1).
+ * Le client : `apiKey` (Bearer), `baseURL` (https://public-api.cardnexus.com/v1),
+ * `onResponse(status, headers)` : appelé à chaque réponse (quotas restants…).
  * Chaque appel rend le corps JSON de la réponse (null pour un 204).
  */
-export function createClient({ apiKey, baseURL }) {
+export function createClient({ apiKey, baseURL, onResponse = () => {} }) {
   async function request(method, path, { body, query, headers } = {}) {
     const verb = method.toUpperCase();
     const withBody = body !== undefined && body !== null && verb !== 'GET' && verb !== 'DELETE';
@@ -61,6 +62,7 @@ export function createClient({ apiKey, baseURL }) {
     } catch (err) {
       throw new ApiError(undefined, null, null, err);
     }
+    onResponse(res.status, res.headers);
     const text = await res.text();
     let data = null;
     if (text) {
@@ -94,6 +96,10 @@ export function createClient({ apiKey, baseURL }) {
     },
     bulkOperations: {
       update: post('/inventory/bulk/update'),
+      delete: post('/inventory/bulk/delete'),
+      editPreview: post('/inventory/bulk/edit/preview'),
+      editApply: post('/inventory/bulk/edit/apply'),
+      retrieveJob: (jobId, options) => request('GET', `/inventory/bulk/jobs/${encode(jobId)}`, options),
     },
   };
 }

@@ -371,6 +371,25 @@ décrit chaque route).
   Le SDK officiel n'est plus utilisé : il suivait l'API avec retard, et l'app faisait déjà
   elle-même régulation, reprises et idempotence.
 - `Idempotency-Key` : l'app la pose sur chaque écriture, la même à chaque reprise.
+- **Copie locale de la collection** (IndexedDB) : le comptage, les recensements « à compléter »
+  et les suivis ne relisent plus toute la collection (une recherche par 200 lignes, sur un quota
+  de 600 par heure). La première lecture est complète ; ensuite, seules les lignes modifiées
+  depuis la dernière fois (`updatedSince`, marge de 10 minutes pour le retard de la recherche)
+  et le nombre total de lignes (une requête). Un total qui ne correspond plus (ligne supprimée
+  sur le site) déclenche une relecture complète, de même qu'une copie de plus d'un jour. Les
+  écritures de l'app la tiennent à jour : lignes supprimées retirées, lignes déplacées, ajoutées
+  ou entamées notées puis relues par identifiant (`inventoryIds`, 200 par requête) à la
+  prochaine lecture, emplacements renommés ou supprimés reportés. Limite connue : une ligne
+  supprimée et une autre ajoutée sur le site entre deux lectures laissent le total inchangé ; la
+  ligne supprimée reste dans la copie jusqu'à la relecture complète du lendemain.
+- **Fiches produit** (nom, pitch, classes, impression) gardées un mois sur le téléphone, sans
+  leurs prix : un redémarrage ne relit pas le catalogue.
+- **Suppression** de lignes entières en masse (`bulk/delete`, 200 par requête, rejouable) ; une
+  partie de ligne se retire en baissant sa quantité (`bulk/update`, 200 par requête).
+- `bulk/edit` (modification en masse avec aperçu, en tâche de fond) n'est pas utilisé pour les
+  rangements : il ne dit pas en quelle ligne une ligne déplacée a fusionné, et l'annulation d'un
+  déplacement en a besoin ; il bloque aussi l'inventaire pendant la tâche. `bulk/update` déplace
+  déjà 200 lignes par requête.
 
 - Les lectures d'endroits passent par `POST /inventory/search` : 200 lignes par page contre 100
   pour `GET /inventory`, et jusqu'à 50 endroits dans une même requête (filtre `location` en
@@ -380,7 +399,10 @@ décrit chaque route).
   impressions des cartes en une recherche au catalogue (`nameSlugs`, 200 noms par requête), puis
   leurs exemplaires (`productIds`, 200 par requête). Une carte introuvable sous son slug (nom
   ponctué) est encore cherchée seule, par slug puis par nom.
-- Limite : 60 requêtes par minute et par compte. L'app s'auto-limite à 55. Sur un `429`, elle
+- Limites : 60 requêtes par minute et par compte, et 600 recherches d'inventaire par heure.
+  L'app s'auto-limite à 55 par minute et lit les en-têtes `X-RateLimit-Remaining` /
+  `X-RateLimit-Reset` de chaque réponse : quota épuisé, elle attend sa remise à zéro (pause
+  affichée, « Quota horaire CardNexus atteint ») au lieu de prendre un 429. Sur un `429`, elle
   attend la durée indiquée par `Retry-After` et rejoue la requête, jusqu'à 3 fois. Les écritures
   gardent leur `Idempotency-Key`, donc une reprise ne s'applique qu'une fois.
 - **409** : selon leur `code`. `INVENTORY_BUSY` (un import, une modification en masse ou une mise à
@@ -424,7 +446,7 @@ app/src/main/assets/www/
   js/trackers.js                          suivis de collection (critères, complétion)
   js/store.js                             stockage IndexedDB (catalogues, recensements)
   js/http.js                              requêtes sortantes via le pont natif
-  js/cardnexus-api.js                     client minimal de l'API CardNexus
+  js/cardnexus-api.js                     client minimal de l'API CardNexus (et quotas lus)
 ```
 
 - `api.js` intercepte les appels `fetch('/api/…')` et y répond localement, avec les mêmes

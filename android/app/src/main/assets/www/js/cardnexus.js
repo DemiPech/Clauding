@@ -63,7 +63,40 @@ const RATE_LIMIT = 55;
 const RATE_WINDOW_MS = 60_000;
 const recentCalls = [];
 
+// Le quota tel que l'API le dit (en-tetes X-RateLimit-* de chaque reponse) :
+// la limite la plus pressante, par minute (60) ou par heure (600 recherches
+// d'inventaire). A zero, on attend la remise a zero plutot que de prendre un 429.
+const quota = { remaining: null, limit: null, resetAt: 0 };
+
+function readQuota(status, headers) {
+  const number = (name) => {
+    const value = Number(headers?.get?.(name));
+    return headers?.get?.(name) != null && Number.isFinite(value) ? value : null;
+  };
+  const remaining = number('x-ratelimit-remaining');
+  if (remaining == null) return;
+  quota.remaining = remaining;
+  quota.limit = number('x-ratelimit-limit');
+  const reset = number('x-ratelimit-reset');
+  quota.resetAt = reset ? reset * 1000 : Date.now() + RATE_WINDOW_MS;
+}
+
+/** Attend la remise a zero du quota de l'API s'il est epuise. */
+async function waitForQuota() {
+  if (quota.remaining == null || quota.remaining > 0) return;
+  const waitMs = quota.resetAt - Date.now();
+  if (waitMs <= 0) {
+    quota.remaining = null;
+    return;
+  }
+  const hourly = (quota.limit || 0) > 60;
+  pauseFor(waitMs + 500, hourly ? 'Quota horaire CardNexus atteint' : 'Quota CardNexus atteint');
+  await new Promise((resolve) => setTimeout(resolve, waitMs + 500));
+  quota.remaining = null;
+}
+
 async function throttle() {
+  await waitForQuota();
   for (;;) {
     const now = Date.now();
     while (recentCalls.length && now - recentCalls[0] > RATE_WINDOW_MS) recentCalls.shift();
@@ -104,7 +137,7 @@ function api() {
     throw new CardnexusError("Aucune clé d'API CardNexus : ajoutez-la dans les réglages (⚙).", 503);
   }
   if (!client || clientKey !== key) {
-    client = createClient({ apiKey: key, baseURL: BASE });
+    client = createClient({ apiKey: key, baseURL: BASE, onResponse: readQuota });
     clientKey = key;
   }
   return client;
@@ -285,12 +318,162 @@ async function linesAtLocations(names, progress = silent) {
 /** Nom d'emplacement comparable : la casse ne compte pas, « aucun » vaut null. */
 const placeKey = (name) => (name == null || name === '' ? null : String(name).toLowerCase());
 
+// --- Copie locale de la collection --------------------------------------------
+//
+// Relire toute la collection coute une recherche par 200 lignes, et la
+// recherche d'inventaire est plafonnee a 600 requetes par heure : une
+// collection de 10 000 lignes epuiserait ce quota en une douzaine de
+// lectures (comptage, recensements, suivis). On garde donc toutes les lignes
+// sur le telephone (IndexedDB) et on ne relit que ce qui a change :
+//
+// - les lignes modifiees depuis la derniere lecture (`updatedSince`, avec une
+//   marge de 10 minutes : la recherche peut avoir quelques secondes de retard) ;
+// - le nombre total de lignes (une requete d'une ligne) : s'il ne correspond
+//   plus (une ligne supprimee ne remonte pas par `updatedSince`), on relit tout ;
+// - et tout, de toute facon, une fois par jour.
+//
+// Les ecritures de l'app tiennent la copie a jour : lignes supprimees retirees,
+// lignes deplacees ou ajoutees relues par leur identifiant, emplacements
+// renommes ou supprimes reportes.
+
+const COLLECTION_STORAGE = 'cardnexus_collection';
+const SYNC_MARGIN_MS = 10 * 60 * 1000;
+const FULL_READ_MS = 24 * 3600 * 1000;
+
+/** Empreinte de la cle (pas la cle) : la copie d'un compte ne sert pas a un autre. */
+function keyPrint(key) {
+  let hash = 5381;
+  for (const char of key || '') hash = ((hash * 33) ^ char.charCodeAt(0)) >>> 0;
+  return hash.toString(36);
+}
+
+const collectionKey = () => `${COLLECTION_STORAGE}:${keyPrint(getApiKey())}`;
+
+// La copie en memoire : { key, lines: Map(id -> ligne), syncedAt, fullAt }.
+let localCollection = null;
+let syncing = null;
+
+async function loadLocalCollection() {
+  const key = collectionKey();
+  if (localCollection?.key === key) return localCollection;
+  const stored = await storeGet(key);
+  localCollection = stored?.v === 1
+    ? {
+        key,
+        lines: new Map(stored.lines.map((line) => [line.id, line])),
+        syncedAt: stored.syncedAt,
+        fullAt: stored.fullAt,
+        touched: new Set(stored.touched || []),
+      }
+    : null;
+  return localCollection;
+}
+
+async function saveLocalCollection() {
+  const local = localCollection;
+  if (!local) return;
+  await storeSet(local.key, {
+    v: 1,
+    syncedAt: local.syncedAt,
+    fullAt: local.fullAt,
+    touched: [...local.touched],
+    lines: [...local.lines.values()],
+  });
+}
+
+/** Relit toute la collection et en fait la copie locale. */
+async function readWholeCollection(progress) {
+  const startedAt = Date.now();
+  const lines = await searchAllLines({}, progress);
+  localCollection = {
+    key: collectionKey(),
+    lines: new Map(lines.map((line) => [line.id, line])),
+    syncedAt: startedAt,
+    fullAt: startedAt,
+    touched: new Set(),
+  };
+  await saveLocalCollection();
+}
+
+/** Met la copie locale a jour : ce qui a change, ou tout si elle est perimee. */
+async function syncCollection(progress = silent) {
+  const local = await loadLocalCollection();
+  if (!local || Date.now() - local.fullAt > FULL_READ_MS) return readWholeCollection(progress);
+
+  const startedAt = Date.now();
+  const since = new Date(local.syncedAt - SYNC_MARGIN_MS).toISOString();
+  const changed = await searchAllLines({ updatedSince: since }, progress.sub(0, 0.5));
+  for (const line of changed) local.lines.set(line.id, line);
+  // Les lignes que l'app a touchees (deplacees, fusionnees, entamees) : relues
+  // par leur identifiant, une disparue est retiree, sans tout relire.
+  if (local.touched.size) await refreshLocalLines([...local.touched], progress.sub(0.5, 0.6));
+
+  // Une ligne supprimee ne remonte pas : le total le trahit.
+  const head = await call((cn) => cn.lines.search({ gameFilters: FAB_ONLY, limit: 1 }));
+  const total = head.pagination?.total;
+  if (total != null && total !== local.lines.size) return readWholeCollection(progress.sub(0.6, 1));
+
+  local.syncedAt = startedAt;
+  await saveLocalCollection();
+  progress.report(1);
+}
+
 /**
- * Photo de toute la collection : les lignes, par la recherche (200 par page),
- * au curseur, sans plafond.
+ * Toute la collection (lignes de quantite non nulle), depuis la copie locale
+ * mise a jour (`syncCollection`) : quelques requetes au lieu d'une par 200
+ * lignes. Deux lectures simultanees partagent la meme mise a jour.
  */
-export function allCollectionLines(progress = silent) {
-  return searchAllLines({}, progress);
+export async function allCollectionLines(progress = silent) {
+  syncing ||= syncCollection(progress).finally(() => {
+    syncing = null;
+  });
+  await syncing;
+  return [...localCollection.lines.values()].filter((line) => line.quantity > 0);
+}
+
+/** Retire ces lignes de la copie locale (supprimees par l'app). */
+function forgetLocalLines(ids) {
+  if (!localCollection || !ids.length) return;
+  for (const id of ids) localCollection.lines.delete(id);
+  saveLocalCollection();
+}
+
+/**
+ * Relit ces lignes par leur identifiant (200 par requete) et les reporte dans
+ * la copie locale. Une ligne qui ne revient pas (fusionnee dans une autre,
+ * supprimee) est retiree.
+ */
+async function refreshLocalLines(ids, progress = silent) {
+  const local = localCollection;
+  const unique = [...new Set(ids.filter(Boolean))];
+  const found = [];
+  for (let i = 0; i < unique.length; i += 200) {
+    found.push(...(await searchAllLines({ inventoryIds: unique.slice(i, i + 200) })));
+    progress.report(Math.min(1, (i + 200) / unique.length));
+  }
+  const back = new Set(found.map((line) => line.id));
+  for (const line of found) local.lines.set(line.id, line);
+  for (const id of unique) if (!back.has(id)) local.lines.delete(id);
+  local.touched.clear();
+}
+
+/**
+ * Note les lignes qu'une ecriture vient de toucher : elles seront relues par
+ * leur identifiant a la prochaine mise a jour de la copie locale (rien n'est
+ * relu tout de suite : le quota de recherche est compte).
+ */
+function noteTouchedLines(ids) {
+  if (!localCollection) return;
+  for (const id of ids) if (id) localCollection.touched.add(id);
+  saveLocalCollection();
+}
+
+/** Reporte dans la copie locale un emplacement renomme (`to`) ou supprime (`to` = null). */
+function relabelLocalLines(from, to) {
+  if (!localCollection) return;
+  const key = placeKey(from);
+  for (const line of localCollection.lines.values()) if (placeKey(line.location) === key) line.location = to;
+  saveLocalCollection();
 }
 
 /** Nom et pitch de ces produits, pour decrire des changements. */
@@ -305,13 +488,12 @@ export async function productNames(productIds, progress = silent) {
 }
 
 /**
- * Nombre de cartes par endroit, pour toute la collection, en un balayage
- * (quelques dizaines de requetes). Les lignes sans endroit sont comptees sous
- * la cle `null`.
+ * Nombre de cartes par endroit, pour toute la collection (copie locale mise a
+ * jour). Les lignes sans endroit sont comptees sous la cle `null`.
  */
 export async function countByLocation(progress = silent) {
   const counts = new Map();
-  for (const line of await searchAllLines({}, progress)) {
+  for (const line of await allCollectionLines(progress)) {
     const place = line.location ?? null;
     counts.set(place, (counts.get(place) || 0) + line.quantity);
   }
@@ -319,10 +501,34 @@ export async function countByLocation(progress = silent) {
 }
 
 // Le catalogue ne bouge quasiment jamais et les decks partagent des cartes :
-// on garde les produits en memoire pour le temps de vie de l'app.
+// on garde les fiches produit en memoire, et sur le telephone (IndexedDB) un
+// mois, sans leurs prix (ils bougent, et viennent toujours d'une lecture fraiche).
 const productCache = new Map();
+const PRODUCTS_STORAGE = 'cardnexus_products';
+const PRODUCTS_TTL_MS = 30 * 24 * 3600 * 1000;
+let productsLoaded = null;
+
+function loadStoredProducts() {
+  productsLoaded ||= storeGet(PRODUCTS_STORAGE).then((stored) => {
+    if (stored?.v !== 1 || Date.now() - stored.at > PRODUCTS_TTL_MS) return;
+    for (const product of stored.products) if (!productCache.has(product.id)) productCache.set(product.id, product);
+  });
+  return productsLoaded;
+}
+
+let productsSaveTimer = null;
+
+/** Garde les fiches produit (sans prix ni disponibilite) ; ecriture regroupee. */
+function saveProducts() {
+  clearTimeout(productsSaveTimer);
+  productsSaveTimer = setTimeout(() => {
+    const products = [...productCache.values()].map(({ pricesByFinish, availability, ...product }) => product);
+    storeSet(PRODUCTS_STORAGE, { v: 1, at: Date.now(), products });
+  }, 1000);
+}
 
 async function resolveProducts(productIds, progress = silent) {
+  await loadStoredProducts();
   const missing = [...new Set(productIds)].filter((id) => !productCache.has(id));
   const catalogue = progress.sub(0, 0.85);
 
@@ -333,6 +539,7 @@ async function resolveProducts(productIds, progress = silent) {
     );
     for (const product of res.data || []) productCache.set(product.id, product);
   }
+  if (missing.length) saveProducts();
 
   const products = new Map(productIds.map((id) => [id, productCache.get(id)]).filter(([, p]) => p));
   await completeClasses([...products.values()], progress.sub(0.85, 1));
@@ -769,6 +976,7 @@ export async function moveLines(moves, destination) {
   forgetInventorySearches();
 
   const results = res.results || [];
+  noteTouchedLines([...items.map((item) => item.inventoryId), ...results.map((result) => result.inventoryId)]);
   const applied = [];
   const failed = [];
 
@@ -1372,6 +1580,7 @@ async function bulkUpdate(items, progress = silent) {
     const idempotencyKey = uuid();
     const res = await call((cn) => cn.bulkOperations.update({ items: batch }, idempotent(idempotencyKey)));
     for (const result of res.results || []) results.push({ ...result, item: batch[result.index] });
+    noteTouchedLines([...batch.map((item) => item.inventoryId), ...(res.results || []).map((result) => result.inventoryId)]);
   }
   progress.report(1);
   return results;
@@ -1379,9 +1588,9 @@ async function bulkUpdate(items, progress = silent) {
 
 /**
  * Supprime des cartes de la collection. `items` : [{ inventoryId, count, max }].
- * Une partie d'une ligne s'enleve en baissant sa quantite (par lots) ; une
- * ligne entiere se supprime (une requete par ligne : l'API n'a pas de
- * suppression en lot). C'est definitif ; une ligne en vente perd son annonce.
+ * Une partie d'une ligne s'enleve en baissant sa quantite, une ligne entiere
+ * se supprime (POST /inventory/bulk/delete) : les deux par lots de 200.
+ * C'est definitif ; une ligne en vente perd son annonce.
  */
 export async function deleteCards(items, progress = silent) {
   if (!Array.isArray(items) || !items.length) throw new CardnexusError('Aucune carte a supprimer.', 400);
@@ -1391,8 +1600,8 @@ export async function deleteCards(items, progress = silent) {
   let removed = 0;
   const failed = [];
 
-  // Une requete par lot de lignes entamees, puis une par ligne entiere.
-  const steps = Math.ceil(partial.length / UPDATE_BATCH) + whole.length;
+  // Une requete par lot de lignes entamees, puis par lot de lignes entieres.
+  const steps = Math.ceil(partial.length / UPDATE_BATCH) + Math.ceil(whole.length / UPDATE_BATCH);
   const share = steps ? Math.ceil(partial.length / UPDATE_BATCH) / steps : 0;
   const adjusted = await bulkUpdate(
     partial.map(({ inventoryId, count }) => ({ inventoryId, quantity: { adjust: -count } })),
@@ -1405,17 +1614,27 @@ export async function deleteCards(items, progress = silent) {
   }
 
   const deleting = progress.sub(share, 1);
-  for (const [index, item] of whole.entries()) {
-    deleting.report(index / whole.length, `${index} / ${whole.length} lignes supprimées`);
+  for (let i = 0; i < whole.length; i += UPDATE_BATCH) {
+    deleting.report(i / whole.length, `${formatCount(i)} / ${formatCount(whole.length)} lignes supprimées`);
+    const batch = whole.slice(i, i + UPDATE_BATCH);
+    const idempotencyKey = uuid();
     try {
-      await call((cn) => cn.lines.delete(item.inventoryId, null));
-      removed += item.count;
+      const res = await call((cn) =>
+        cn.bulkOperations.delete({ items: batch.map(({ inventoryId }) => ({ inventoryId })) }, idempotent(idempotencyKey)),
+      );
+      for (const result of res.results || []) {
+        const item = batch[result.index];
+        // Une ligne deja disparue compte comme supprimee (alreadyGone).
+        if (result.status === 'ok') removed += item.count;
+        else failed.push({ ...item, reason: ERROR_LABELS[result.code] || result.data?.reason || result.code });
+      }
     } catch (err) {
-      failed.push({ ...item, reason: err.message });
+      for (const item of batch) failed.push({ ...item, reason: err.message });
     }
   }
 
   forgetInventorySearches();
+  forgetLocalLines(whole.map((item) => item.inventoryId));
   return { removed, failed };
 }
 
@@ -1438,7 +1657,9 @@ export async function renameLocation(from, to) {
   const name = String(to || '').trim();
   if (!name) throw new CardnexusError('Nouveau nom manquant.', 400);
   if (name.length > 100) throw new CardnexusError('Nom trop long (100 caracteres max).', 400);
-  return call((cn) => cn.locations.update(from, { name }));
+  const renamed = await call((cn) => cn.locations.update(from, { name }));
+  relabelLocalLines(from, name);
+  return renamed;
 }
 
 /**
@@ -1457,6 +1678,7 @@ export async function otherGameLines(name) {
 /** Supprime un emplacement ; les cartes qui y restaient n'ont plus d'emplacement. */
 export async function deleteLocation(name) {
   await call((cn) => cn.locations.delete(name, null));
+  relabelLocalLines(name, null);
   return { deleted: name };
 }
 
@@ -1632,6 +1854,7 @@ export async function addCards({ lines, language = 'en', condition = 'NM', locat
   progress.report(1);
 
   forgetInventorySearches();
+  noteTouchedLines(undo.map((item) => item.inventoryId));
   return { added, failed, undo };
 }
 

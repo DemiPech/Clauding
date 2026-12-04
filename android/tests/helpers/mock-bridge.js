@@ -228,7 +228,7 @@
           same.quantity += req.quantity;
           created.push({ ...same });
         } else {
-          const line = { id: 'n' + (seq += 1), productId: product.id, finish: req.finish, condition: req.condition, language: req.language, quantity: req.quantity, location: req.location ?? null, forSale: false, tags: [], updatedAt: '2026-10-01T10:00:00Z' };
+          const line = { id: 'n' + (seq += 1), productId: product.id, finish: req.finish, condition: req.condition, language: req.language, quantity: req.quantity, location: req.location ?? null, forSale: false, tags: [], updatedAt: new Date().toISOString() };
           inv.push(line);
           created.push({ ...line });
         }
@@ -271,7 +271,12 @@
       const game = (l) => !body.gameFilters?.game || (l.game || 'fab') === body.gameFilters.game;
       const inExpansion = (l) => !body.expansionId || body.expansionId.includes(products.find((p) => p.id === l.productId)?.expansion?.id);
       const ofProducts = (l) => !body.productIds || body.productIds.map(String).includes(String(l.productId));
-      const all = inv.filter((l) => l.quantity > 0 && where(l) && game(l) && inExpansion(l) && ofProducts(l) && (!body.name && !body.nameSlug ? true : hit(products.find((p) => p.id === l.productId) || { name: '', nameSlug: '' })));
+      // inventoryIds (200 au plus) et updatedSince : relectures ciblées de la copie locale.
+      const ofIds = (l) => !body.inventoryIds || body.inventoryIds.includes(l.id);
+      const since = (l) => !body.updatedSince || new Date(l.updatedAt) >= new Date(body.updatedSince);
+      if (body.inventoryIds) window.__idSearches = (window.__idSearches || 0) + 1;
+      if (body.updatedSince) window.__deltaSearches = (window.__deltaSearches || 0) + 1;
+      const all = inv.filter((l) => l.quantity > 0 && where(l) && game(l) && inExpansion(l) && ofProducts(l) && ofIds(l) && since(l) && (!body.name && !body.nameSlug ? true : hit(products.find((p) => p.id === l.productId) || { name: '', nameSlug: '' })));
       return paged(all, body);
     }
     if (path.startsWith('/inventory/') && method === 'DELETE' && !path.startsWith('/inventory/locations')) {
@@ -282,6 +287,23 @@
       window.__deleteCalls = (window.__deleteCalls || 0) + 1;
       return { deleted: true };
     }
+    // Suppression en masse (200 lignes au plus) : une ligne déjà partie compte comme supprimée.
+    if (path === '/inventory/bulk/delete') {
+      window.__bulkDeleteCalls = (window.__bulkDeleteCalls || 0) + 1;
+      const seenIds = new Set();
+      return {
+        results: body.items.map((item, index) => {
+          if (seenIds.has(item.inventoryId)) return { index, status: 'error', inventoryId: item.inventoryId, alreadyGone: false, code: 'INVALID_ITEM', data: { reason: 'twice' } };
+          seenIds.add(item.inventoryId);
+          const line = inv.find((l) => l.id === item.inventoryId && l.quantity > 0);
+          if (line) {
+            line.quantity = 0;
+            window.__deleteCalls = (window.__deleteCalls || 0) + 1;
+          }
+          return { index, status: 'ok', inventoryId: item.inventoryId, alreadyGone: !line, code: null, data: null };
+        }),
+      };
+    }
     if (path === '/inventory/bulk/update') {
       return {
         results: body.items.map((item, index) => {
@@ -291,12 +313,14 @@
           if (item.quantity) {
             if (line.quantity + item.quantity.adjust <= 0) return { index, status: 'error', code: 'INSUFFICIENT_QUANTITY' };
             line.quantity += item.quantity.adjust;
+            line.updatedAt = new Date().toISOString();
             return { index, status: 'ok', inventoryId: line.id };
           }
           if (item.count > line.quantity) return { index, status: 'error', code: 'INSUFFICIENT_QUANTITY' };
-          if (item.count === line.quantity) { line.location = item.location; return { index, status: 'ok', inventoryId: line.id }; }
+          if (item.count === line.quantity) { line.location = item.location; line.updatedAt = new Date().toISOString(); return { index, status: 'ok', inventoryId: line.id }; }
           line.quantity -= item.count;
-          const split = { ...line, id: 'l' + (seq += 1), quantity: item.count, location: item.location };
+          line.updatedAt = new Date().toISOString();
+          const split = { ...line, id: 'l' + (seq += 1), quantity: item.count, location: item.location, updatedAt: line.updatedAt };
           inv.push(split);
           return { index, status: 'ok', inventoryId: split.id };
         }),
@@ -332,7 +356,13 @@
             window.__androidHttpDone(id, res.__status || 200, JSON.stringify({ 'content-type': 'text/html; charset=utf-8' }), res.__html, '');
             return;
           }
-          window.__androidHttpDone(id, res === null ? 204 : 200, JSON.stringify(JSON_TYPE), res === null ? '' : JSON.stringify(res), '');
+          // __mockQuota = { remaining, limit, resetInMs } : en-têtes X-RateLimit-* de la prochaine réponse.
+          const quota = window.__mockQuota;
+          window.__mockQuota = null;
+          const headers = quota
+            ? { ...JSON_TYPE, 'x-ratelimit-limit': String(quota.limit || 60), 'x-ratelimit-remaining': String(quota.remaining), 'x-ratelimit-reset': String(Math.ceil((Date.now() + quota.resetInMs) / 1000)) }
+            : JSON_TYPE;
+          window.__androidHttpDone(id, res === null ? 204 : 200, JSON.stringify(headers), res === null ? '' : JSON.stringify(res), '');
         } catch (e) {
           window.__androidHttpDone(id, 500, JSON.stringify(JSON_TYPE), JSON.stringify({ message: String(e.message) }), '');
         }
