@@ -293,6 +293,14 @@
     request(id, method, url, headersJson, hasBody, body) {
       window.__requests.push({ method, url, headers: JSON.parse(headersJson || '{}'), body: hasBody ? body : null });
       setTimeout(() => {
+        // __mock409 = [{ code, data }…] : réponses 409 à renvoyer aux prochaines écritures d'inventaire.
+        const write = method !== 'GET' && /\/v1\/inventory(\/|$)/.test(url) && !/\/inventory\/search$/.test(url);
+        if (write && window.__mock409?.length) {
+          const { code, data = {} } = window.__mock409.shift();
+          const headers = data.retryAfter ? { 'retry-after': String(data.retryAfter), ...JSON_TYPE } : JSON_TYPE;
+          window.__androidHttpDone(id, 409, JSON.stringify(headers), JSON.stringify({ code, status: 409, message: code, data }), '');
+          return;
+        }
         if (window.__mock429 > 0) {
           window.__mock429 -= 1;
           window.__androidHttpDone(id, 429, JSON.stringify({ 'retry-after': '1', ...JSON_TYPE }), '{"code":"TOO_MANY_REQUESTS"}', '');

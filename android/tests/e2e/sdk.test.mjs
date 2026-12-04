@@ -60,3 +60,38 @@ test('une erreur de l’API devient un message lisible', async () => {
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('409 : inventaire occupé → attente puis reprise (même clé) ; autre 409 → message exact', async () => {
+  const { page, context, errors } = await openApp({
+    inv: [line('a', 'p1', 5, 'Vrac 1')],
+    locations: [place('Vrac 1'), place('Vrac 2')],
+  });
+  await openPlace(page, 'Vrac 1');
+  await page.click('#excess-btn');
+  await toast(page, /en main/);
+  await page.selectOption('#destination', 'Vrac 2');
+  // Un import tourne chez CardNexus : le déplacement attend, puis passe.
+  await page.evaluate(() => { window.__mock409 = [{ code: 'INVENTORY_BUSY', data: { operation: 'import', jobId: 'j1', retryAfter: 1 } }]; });
+  await page.click('#apply-move');
+  await page.waitForFunction(
+    () => /Inventaire CardNexus occupé par un import/.test(document.querySelector('#progress-detail').textContent),
+    null,
+    { timeout: 5000 },
+  );
+  await toast(page, /Vrac 2/);
+  const updates = await requests(page, '^POST .*/v1/inventory/bulk/update');
+  assert.equal(updates.length, 2, 'le refus, puis la reprise');
+  assert.equal(updates[0].headers['idempotency-key'], updates[1].headers['idempotency-key']);
+  assert.equal(updates[0].body, updates[1].body, 'même requête rejouée');
+
+  // Un 409 qui n'est pas une attente : son vrai motif, pas « nom déjà utilisé ».
+  await page.evaluate(() => window.__appBack());
+  await openPlace(page, 'Vrac 2');
+  await page.click('#select-all');
+  await page.selectOption('#destination', 'Vrac 1');
+  await page.evaluate(() => { window.__mock409 = [{ code: 'CLIENT_REQUEST_ID_REUSED' }]; });
+  await page.click('#apply-move');
+  await toast(page, /rejouée avec un contenu différent : rien n'a été modifié/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

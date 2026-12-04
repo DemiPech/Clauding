@@ -80,6 +80,19 @@ async function throttle() {
 // (Retry-After), on patiente et on rejoue. Au-dela, on abandonne.
 const MAX_RATE_RETRIES = 3;
 
+// Deux 409 sont des attentes, pas des refus : l'inventaire est occupe par une
+// autre mise a jour (import, modification en masse, prix), ou la meme requete
+// (meme Idempotency-Key) tourne encore. L'API dit combien attendre ; on rejoue
+// la requete a l'identique (meme cle), elle ne s'appliquera qu'une fois.
+const WAIT_CODES = {
+  INVENTORY_BUSY: 'Inventaire CardNexus occupé par une autre mise à jour',
+  IDEMPOTENCY_IN_PROGRESS: 'Requête précédente encore en cours chez CardNexus',
+};
+const MAX_WAIT_RETRIES = 6;
+const MAX_WAIT_SECONDS = 120;
+
+const BUSY_OPERATIONS = { import: 'un import', edit: 'une modification en masse', reprice: 'une mise à jour des prix' };
+
 let client = null;
 let clientKey = null;
 
@@ -111,12 +124,45 @@ function sdk() {
  */
 const idempotent = (key) => ({ headers: { 'Idempotency-Key': key } });
 
+/**
+ * Le corps d'erreur de l'API : { code, status, message, data } (le code est
+ * stable, c'est lui qu'on regarde ; le message est pour les journaux).
+ */
+function errorBody(err) {
+  const body = err.error;
+  if (!body || typeof body !== 'object') return {};
+  return body.code ? body : body.error && typeof body.error === 'object' ? body.error : body;
+}
+
+/** Secondes a attendre d'apres l'erreur : data.retryAfter, sinon l'en-tete Retry-After. */
+function retryAfterSeconds(err, fallback = 10) {
+  const fromBody = Number(errorBody(err).data?.retryAfter);
+  const fromHeader = Number(err.headers?.get?.('retry-after'));
+  return fromBody > 0 ? fromBody : fromHeader > 0 ? fromHeader : fallback;
+}
+
 /** Le detail d'une erreur de l'API, tel que CardNexus le renvoie. */
 function errorDetail(err) {
   const body = err.error;
   if (!body) return '';
   if (typeof body === 'string') return body.slice(0, 200);
   return String(body.message || body.error?.message || JSON.stringify(body)).slice(0, 200);
+}
+
+/** Un 409 qu'on ne rejoue pas, traduit d'apres son code. */
+function conflictError(code, data, err) {
+  if (code === 'INVENTORY_BUSY' || code === 'IDEMPOTENCY_IN_PROGRESS') {
+    return new CardnexusError(
+      `${WAIT_CODES[code]} depuis trop longtemps : rien n'a été modifié, réessayez dans quelques minutes.`,
+      409,
+    );
+  }
+  if (code === 'CLIENT_REQUEST_ID_REUSED') {
+    return new CardnexusError("CardNexus a refusé une requête rejouée avec un contenu différent : rien n'a été modifié.", 409);
+  }
+  // Un nom deja pris (emplacement, tag) : CONFLICT, ou une ancienne reponse sans code.
+  if (!code || code === 'CONFLICT') return new CardnexusError('Ce nom est déjà utilisé par un autre emplacement.', 409);
+  return new CardnexusError(`CardNexus a refusé l'opération (${code}). ${errorDetail(err)}`.trim(), 409);
 }
 
 /**
@@ -126,6 +172,7 @@ function errorDetail(err) {
  */
 async function call(run) {
   const cn = sdk();
+  let waits = 0;
   for (let attempt = 0; ; attempt += 1) {
     await throttle();
     try {
@@ -146,7 +193,24 @@ async function call(run) {
         }
         throw new CardnexusError(`Quota CardNexus atteint. Reessayez dans ${retry} secondes.`, 429);
       }
-      if (err.status === 409) throw new CardnexusError('Ce nom est déjà utilisé par un autre emplacement.', 409);
+      if (err.status === 409) {
+        const { code, data } = errorBody(err);
+        if (WAIT_CODES[code] && waits < MAX_WAIT_RETRIES) {
+          const seconds = Math.min(MAX_WAIT_SECONDS, retryAfterSeconds(err));
+          const what = code === 'INVENTORY_BUSY' && BUSY_OPERATIONS[data?.operation]
+            ? `Inventaire CardNexus occupé par ${BUSY_OPERATIONS[data.operation]}`
+            : WAIT_CODES[code];
+          waits += 1;
+          pauseFor((seconds + 1) * 1000, what);
+          await new Promise((resolve) => setTimeout(resolve, (seconds + 1) * 1000));
+          continue;
+        }
+        throw conflictError(code, data, err);
+      }
+      if (err.status === 403 && errorBody(err).code === 'DATA_PERMISSION_REQUIRED') {
+        const permission = errorBody(err).data?.permission || '?';
+        throw new CardnexusError(`Votre clé CardNexus n'a pas la permission de données « ${permission} ».`, 403);
+      }
       throw new CardnexusError(`CardNexus a repondu ${err.status}. ${errorDetail(err)}`, 502);
     }
   }
