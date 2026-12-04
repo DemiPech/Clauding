@@ -10,15 +10,16 @@
  * Portage navigateur de lib/cardnexus.js : la cle d'API vient des reglages de
  * l'app (localStorage) au lieu de api_key.txt.
  *
- * Les appels passent par le SDK officiel (js/vendor/cardnexus-sdk.js, genere
- * par android/sdk) ; ses requetes empruntent le pont natif via sdkFetch.
+ * Les appels passent par un client minimal (js/cardnexus-api.js) qui
+ * construit les requetes et emprunte le pont natif ; regulation, reprises,
+ * idempotence et messages d'erreur sont ici.
  */
-import CardNexus, { APIError } from './vendor/cardnexus-sdk.js';
+import { ApiError, createClient } from './cardnexus-api.js';
 import { cardImageUrl, fabraryIdentifier } from './fabrary.js';
 import { completionRows, productPriceInfo, TIERS } from './completion.js';
 import { vaultCardClasses, vaultCatalog } from './cardvault.js';
 import { storeGet, storeSet } from './store.js';
-import { sdkFetch, uuid } from './http.js';
+import { uuid } from './http.js';
 import { silent, pauseFor, formatCount } from './progress.js';
 
 const BASE = 'https://public-api.cardnexus.com/v1';
@@ -96,31 +97,22 @@ const BUSY_OPERATIONS = { import: 'un import', edit: 'une modification en masse'
 let client = null;
 let clientKey = null;
 
-/** Le client du SDK, recree si la cle d'API change. */
-function sdk() {
+/** Le client de l'API, recree si la cle d'API change. */
+function api() {
   const key = getApiKey();
   if (!key) {
     throw new CardnexusError("Aucune clé d'API CardNexus : ajoutez-la dans les réglages (⚙).", 503);
   }
   if (!client || clientKey !== key) {
-    client = new CardNexus({
-      bearerAuth: key,
-      baseURL: BASE,
-      fetch: sdkFetch,
-      // Les reprises sont gerees ici : regulation, pause affichee, et jamais
-      // de reprise d'un 409 (nom deja pris), que le SDK rejouerait.
-      maxRetries: 0,
-      timeout: 60_000,
-      logLevel: 'off',
-    });
+    client = createClient({ apiKey: key, baseURL: BASE });
     clientKey = key;
   }
   return client;
 }
 
 /**
- * Options d'une ecriture rejouable. Le SDK accepte `idempotencyKey` mais
- * n'envoie pas l'en-tete (il ne le nomme pas) : on le pose nous-memes.
+ * Options d'une ecriture rejouable : l'en-tete Idempotency-Key, la meme cle a
+ * chaque reprise, pour qu'elle ne s'applique qu'une fois.
  */
 const idempotent = (key) => ({ headers: { 'Idempotency-Key': key } });
 
@@ -166,19 +158,19 @@ function conflictError(code, data, err) {
 }
 
 /**
- * Un appel au SDK : `run(client)` renvoie la promesse d'une operation. On
+ * Un appel a l'API : `run(client)` renvoie la promesse d'une operation. On
  * regule le debit, on rejoue apres un 429 en suivant Retry-After, et on
- * traduit les erreurs du SDK en CardnexusError lisibles.
+ * traduit les erreurs de l'API en CardnexusError lisibles.
  */
 async function call(run) {
-  const cn = sdk();
+  const cn = api();
   let waits = 0;
   for (let attempt = 0; ; attempt += 1) {
     await throttle();
     try {
       return await run(cn);
     } catch (err) {
-      if (!(err instanceof APIError)) throw err;
+      if (!(err instanceof ApiError)) throw err;
       if (err.status === undefined) {
         const reason = err.cause?.message || err.message;
         throw new CardnexusError(`Connexion à CardNexus impossible (${reason}).`, 502);

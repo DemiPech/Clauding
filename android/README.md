@@ -362,17 +362,15 @@ talent, rangement des vracs.
 Référence : https://docs.cardnexus.com/ (`llms.txt` liste les pages, `reference/openapi.json`
 décrit chaque route).
 
-- Les appels passent par le **SDK officiel** ([cardnexus/cardnexus-sdk](https://github.com/cardnexus/cardnexus-sdk)) :
-  `client.lines.search`, `client.bulkOperations.update`, `client.locations.create`, etc. Il est
-  écrit en TypeScript et n'est pas publié sur npm : `android/sdk/` l'assemble en un seul fichier,
-  `js/vendor/cardnexus-sdk.js` (SDK 0.4.0), à partir du commit figé dans `android/sdk/SDK_VERSION`.
-  Pour changer de version : modifier `SDK_VERSION`, puis `cd android/sdk && npm ci && npm run build`.
-  Le CI vérifie que le fichier embarqué correspond bien à ce commit.
-- Le SDK fait ses requêtes avec `fetch` ; l'app lui en fournit un (`sdkFetch`, dans `js/http.js`)
-  qui passe par le pont natif, comme le reste. Ses reprises automatiques sont coupées : l'app
-  garde sa propre régulation (ci-dessous).
-- Le SDK accepte une clé d'idempotence mais n'envoie pas l'en-tête : l'app pose elle-même
-  `Idempotency-Key` sur les écritures.
+- Les appels passent par un **client minimal** (`js/cardnexus-api.js`, une centaine de lignes),
+  écrit d'après la [documentation de l'API](https://docs.cardnexus.com) : `cn.lines.search`,
+  `cn.bulkOperations.update`, `cn.locations.create`… et `cn.request(méthode, chemin, options)`
+  pour n'importe quel autre endpoint. Il construit la requête (adresse, clé en `Bearer`, JSON,
+  en-têtes), la fait passer par le pont natif (un `DELETE` part sans corps) et rend le corps de la
+  réponse, ou une `ApiError` avec le statut et le corps d'erreur `{ code, status, message, data }`.
+  Le SDK officiel n'est plus utilisé : il suivait l'API avec retard, et l'app faisait déjà
+  elle-même régulation, reprises et idempotence.
+- `Idempotency-Key` : l'app la pose sur chaque écriture, la même à chaque reprise.
 
 - Les lectures d'endroits passent par `POST /inventory/search` : 200 lignes par page contre 100
   pour `GET /inventory`, et jusqu'à 50 endroits dans une même requête (filtre `location` en
@@ -425,8 +423,8 @@ app/src/main/assets/www/
   js/decklist.js                          listes par noms : liste collée, fiches des cartes
   js/trackers.js                          suivis de collection (critères, complétion)
   js/store.js                             stockage IndexedDB (catalogues, recensements)
-  js/http.js                              requêtes sortantes via le pont natif (et fetch du SDK)
-  js/vendor/cardnexus-sdk.js              SDK CardNexus assemblé (généré par android/sdk)
+  js/http.js                              requêtes sortantes via le pont natif
+  js/cardnexus-api.js                     client minimal de l'API CardNexus
 ```
 
 - `api.js` intercepte les appels `fetch('/api/…')` et y répond localement, avec les mêmes

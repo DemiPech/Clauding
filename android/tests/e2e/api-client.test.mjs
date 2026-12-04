@@ -1,4 +1,4 @@
-// Les appels a CardNexus passent par le SDK officiel (js/vendor/cardnexus-sdk.js),
+// Les appels a CardNexus passent par le client de l'app (js/cardnexus-api.js),
 // puis par le pont natif : en-tetes, cle d'API, idempotence et reprises.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ after(close);
 const requests = (page, filter) =>
   page.evaluate((source) => window.__requests.filter((r) => new RegExp(source).test(`${r.method} ${r.url}`)), filter);
 
-test('requêtes du SDK : clé, en-têtes, idempotence stable après un 429, DELETE sans corps', async () => {
+test('requêtes CardNexus : clé, en-têtes, idempotence stable après un 429, DELETE sans corps', async () => {
   const { page, context, errors } = await openApp({
     inv: [line('a', 'p1', 5, 'Vrac 1'), line('t', 'p3', 2, 'Corbeille')],
     locations: [place('Vrac 1'), place('Vrac 2'), place('Corbeille', 'box', 'black')],
@@ -18,7 +18,8 @@ test('requêtes du SDK : clé, en-têtes, idempotence stable après un 429, DELE
   await openPlace(page, 'Vrac 1');
   const [search] = await requests(page, '^POST .*/v1/inventory/search');
   assert.equal(search.headers.authorization, 'Bearer cnk_test');
-  assert.ok(search.headers['x-scalar-lang'], 'en-têtes du SDK présents');
+  assert.equal(search.headers.accept, 'application/json');
+  assert.equal(search.url, 'https://public-api.cardnexus.com/v1/inventory/search');
   assert.match(search.headers['content-type'], /application\/json/);
 
   // Un déplacement, rejoué après un 429 : la même clé d'idempotence.

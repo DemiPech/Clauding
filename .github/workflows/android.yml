@@ -41,14 +41,6 @@ jobs:
       - name: Lancer les tests
         run: npm test
 
-      # Le SDK CardNexus embarque doit correspondre au commit fige dans SDK_VERSION.
-      - name: Verifier le SDK embarque
-        working-directory: android/sdk
-        run: |
-          npm ci
-          npm run build
-          git diff --exit-code -- ../app/src/main/assets/www/js/vendor
-
   build:
     needs: tests
     runs-on: ubuntu-latest
