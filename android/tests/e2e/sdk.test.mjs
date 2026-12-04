@@ -95,3 +95,18 @@ test('409 : inventaire occupé → attente puis reprise (même clé) ; autre 409
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('lecture page après page au curseur (sans limite à 10 000)', async () => {
+  const inv = Array.from({ length: 450 }, (_, i) => line(`c${i}`, i % 2 ? 'p1' : 'p3', 1, 'Vrac 1'));
+  const { page, context, errors } = await openApp({ inv, locations: [place('Vrac 1')] });
+  await openPlace(page, 'Vrac 1');
+  const searches = (await requests(page, '^POST .*/v1/inventory/search$'))
+    .map((r) => JSON.parse(r.body))
+    .filter((b) => b.location);
+  assert.equal(searches.length, 3, '200 + 200 + 50');
+  assert.equal(searches[0].cursor, undefined);
+  assert.deepEqual(searches.slice(1).map((b) => [b.cursor, b.offset]), [['200', undefined], ['400', undefined]]);
+  assert.match(await page.textContent('#deck-stats'), /450 cartes/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

@@ -225,7 +225,10 @@ const LINES_PAGE = 200;
 // filtree sur ce jeu, les cartes des autres jeux restent invisibles et intactes.
 const GAME = 'fab';
 const FAB_ONLY = { game: GAME };
+// Sans curseur, la pagination par position s'arrete a 10 000 resultats.
 const SEARCH_WINDOW = 10_000;
+// Garde-fou : 2 000 pages de 200, soit 400 000 lignes.
+const MAX_PAGES = 2000;
 const LOCATIONS_PER_QUERY = 50;
 
 /** Où en est une lecture de lignes : « 400 / 1 234 lignes ». */
@@ -234,21 +237,39 @@ function reportLines(progress, read, total) {
   else progress.detail(`${formatCount(read)} lignes lues`);
 }
 
-/** Toutes les lignes repondant a ce filtre de recherche, page apres page. */
-async function searchAllLines(filters, progress = silent) {
-  const lines = [];
-  for (let offset = 0; offset < SEARCH_WINDOW; offset += LINES_PAGE) {
-    const res = await call((cn) =>
-      cn.lines.search({ ...filters, gameFilters: FAB_ONLY, limit: LINES_PAGE, offset, sortBy: 'name' }),
-    );
-    lines.push(...(res.data || []));
-    // L'API donne le nombre total de lignes : de quoi afficher un vrai pourcentage.
-    reportLines(progress, lines.length, res.pagination?.total);
-    if (!res.pagination?.hasMore) return lines;
+/**
+ * Toutes les pages d'une recherche (lignes ou catalogue), au curseur :
+ * `pagination.nextCursor` renvoye tel quel, avec les memes filtres et le meme
+ * tri, sans limite de profondeur. Une reponse sans curseur mais avec
+ * `hasMore` (ancienne pagination) continue par position, jusqu'a 10 000.
+ * `search(cn, page)` lance une page (`page` : { cursor } ou { offset }) ;
+ * `onPage(items, total)` recoit chaque page et le total annonce par la
+ * premiere. Rend tous les elements.
+ */
+async function searchPages(search, onPage = () => {}) {
+  const items = [];
+  let total = null;
+  let page = {};
+  for (let n = 0; n < MAX_PAGES; n += 1) {
+    const res = await call((cn) => search(cn, page));
+    const data = res.data || [];
+    items.push(...data);
+    total ??= res.pagination?.total ?? null;
+    onPage(items, total);
+    const cursor = res.pagination?.nextCursor;
+    if (cursor) page = { cursor };
+    else if (res.pagination?.hasMore && data.length && items.length < SEARCH_WINDOW) page = { offset: items.length };
+    else return items;
   }
-  throw new CardnexusError(
-    'Plus de 10 000 lignes a lire d’un coup : choisissez moins d’endroits a la fois.',
-    400,
+  return items;
+}
+
+/** Toutes les lignes repondant a ce filtre de recherche, page apres page. */
+function searchAllLines(filters, progress = silent) {
+  return searchPages(
+    (cn, page) => cn.lines.search({ ...filters, gameFilters: FAB_ONLY, limit: LINES_PAGE, sortBy: 'name', ...page }),
+    // L'API donne le nombre total de lignes : de quoi afficher un vrai pourcentage.
+    (lines, total) => reportLines(progress, lines.length, total),
   );
 }
 
@@ -273,56 +294,11 @@ async function linesAtLocations(names, progress = silent) {
 const placeKey = (name) => (name == null || name === '' ? null : String(name).toLowerCase());
 
 /**
- * Toute la collection, sans plafond : GET /inventory au curseur (100 lignes
- * par page). Plus lent que la recherche, mais va au-dela de 10 000 lignes.
- */
-async function walkAllLines(progress = silent) {
-  // Le curseur ne dit pas combien il reste : on s'appuie sur la derniere lecture.
-  const estimate = Number(readStored(LINES_ESTIMATE_STORAGE)) || 0;
-  const lines = [];
-  let cursor = null;
-  for (let page = 0; page < 2000; page += 1) {
-    const res = await call((cn) => cn.lines.list({ limit: 100, game: GAME, ...(cursor ? { cursor } : {}) }));
-    lines.push(...(res.data || []));
-    if (estimate > lines.length) {
-      progress.report(lines.length / estimate, `${formatCount(lines.length)} / ≈ ${formatCount(estimate)} lignes`);
-    } else {
-      progress.detail(`${formatCount(lines.length)} lignes lues`);
-    }
-    cursor = res.pagination?.nextCursor;
-    if (!cursor) break;
-  }
-  return lines;
-}
-
-const LINES_ESTIMATE_STORAGE = 'collection_lines_estimate';
-
-function readStored(key) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Photo de toute la collection : les lignes, par la recherche (200 par page),
- * ou au curseur si la collection depasse ce que la recherche sait paginer.
+ * au curseur, sans plafond.
  */
-export async function allCollectionLines(progress = silent) {
-  let lines;
-  try {
-    lines = await searchAllLines({}, progress);
-  } catch (err) {
-    if (err.status !== 400) throw err;
-    lines = await walkAllLines(progress);
-  }
-  try {
-    localStorage.setItem(LINES_ESTIMATE_STORAGE, String(lines.length));
-  } catch {
-    // Sans stockage, la prochaine lecture au curseur n'aura pas de pourcentage.
-  }
-  return lines;
+export function allCollectionLines(progress = silent) {
+  return searchAllLines({}, progress);
 }
 
 /** Nom et pitch de ces produits, pour decrire des changements. */
@@ -840,8 +816,7 @@ export const fabKey = (name, pitch) =>
 const SEARCH_PAGE = 200;
 const SLUG_CACHE_TTL_MS = 2 * 60 * 1000;
 
-// Un plan coute une requete par nom de carte, et deux decks partagent beaucoup
-// de cartes. On garde les resultats un court moment — assez pour replanifier ou
+// Deux plans d'affilee partagent beaucoup de cartes. On garde les resultats un court moment — assez pour replanifier ou
 // enchainer deux decks, assez peu pour ne pas travailler sur un stock perime.
 const slugCache = new Map();
 
@@ -861,20 +836,69 @@ async function linesForSlug(nameSlug, name = null) {
   const hit = slugCache.get(nameSlug);
   if (hit && hit.expiresAt > Date.now()) return hit.lines;
 
-  const searchAll = async (filter) => {
-    const found = [];
-    for (let offset = 0; offset < 2000; offset += SEARCH_PAGE) {
-      const res = await call((cn) => cn.lines.search({ ...filter, limit: SEARCH_PAGE, offset, gameFilters: { game: 'fab' } }));
-      found.push(...(res.data || []));
-      if (!res.pagination?.hasMore) break;
-    }
-    return found;
-  };
+  const searchAll = (filter) =>
+    searchPages((cn, page) => cn.lines.search({ ...filter, limit: SEARCH_PAGE, gameFilters: FAB_ONLY, ...page }));
   let lines = await searchAll({ nameSlug });
   if (!lines.length && name) lines = await searchAll({ name });
 
   slugCache.set(nameSlug, { lines, expiresAt: Date.now() + SLUG_CACHE_TTL_MS });
   return lines;
+}
+
+// products.search et lines.search prennent 200 noms ou produits par requete.
+const BATCH_200 = 200;
+
+/**
+ * Les lignes de l'inventaire de ces cartes (`cards` : [[slug, nom]…]), toutes
+ * impressions et tous pitchs, rangees par slug. Au lieu d'une recherche par
+ * nom de carte : le catalogue de toutes les cartes en une requete (`nameSlugs`,
+ * 200 noms), puis les lignes de leurs impressions (`productIds`, 200 par
+ * requete). Une carte que le catalogue ne trouve pas sous notre slug (nom
+ * ponctue) est cherchee seule, par slug puis par nom (linesForSlug).
+ */
+async function linesForCards(cards, progress = silent) {
+  const bySlug = new Map();
+  const todo = [];
+  for (const [slug, name] of cards) {
+    const hit = slugCache.get(slug);
+    if (hit && hit.expiresAt > Date.now()) bySlug.set(slug, hit.lines);
+    else todo.push([slug, name]);
+  }
+  if (todo.length) {
+    // 1. Le catalogue : toutes les impressions de ces cartes.
+    const products = [];
+    for (let i = 0; i < todo.length; i += BATCH_200) {
+      const nameSlugs = todo.slice(i, i + BATCH_200).map(([slug]) => slug);
+      products.push(...(await searchPages((cn, page) => cn.products.search({ nameSlugs, gameFilters: FAB_ONLY, limit: PRODUCT_BATCH, ...page }))));
+      progress.report(0.3 * Math.min(1, (i + BATCH_200) / todo.length), `Catalogue : ${Math.min(todo.length, i + BATCH_200)} / ${todo.length} cartes`);
+    }
+    const slugOf = new Map();
+    for (const product of products) {
+      productCache.set(product.id, product);
+      slugOf.set(String(product.id), String(product.nameSlug || '').toLowerCase());
+    }
+    // 2. Les lignes de ces impressions.
+    const ids = [...slugOf.keys()];
+    const lines = [];
+    for (let i = 0; i < ids.length; i += BATCH_200) {
+      lines.push(...(await searchAllLines({ productIds: ids.slice(i, i + BATCH_200) })));
+      progress.report(0.3 + 0.5 * Math.min(1, (i + BATCH_200) / ids.length), `${formatCount(lines.length)} exemplaires trouvés`);
+    }
+    const found = new Set(slugOf.values());
+    for (const [slug] of todo) bySlug.set(slug, []);
+    for (const line of lines) bySlug.get(slugOf.get(String(line.productId)))?.push(line);
+    for (const [slug] of todo) if (found.has(slug)) slugCache.set(slug, { lines: bySlug.get(slug), expiresAt: Date.now() + SLUG_CACHE_TTL_MS });
+    // 3. Introuvables au catalogue sous ce slug : recherche par slug puis par nom.
+    const missing = todo.filter(([slug]) => !found.has(slug));
+    let done = 0;
+    await mapWithConcurrency(missing, 3, async ([slug, name]) => {
+      bySlug.set(slug, await linesForSlug(slug, name));
+      done += 1;
+      progress.report(0.8 + 0.2 * (done / missing.length), `${done} / ${missing.length} cartes cherchées par leur nom`);
+    });
+  }
+  progress.report(1);
+  return bySlug;
 }
 
 /** Execute `task` sur chaque element, `size` en parallele au plus. */
@@ -1184,16 +1208,8 @@ export async function planDeckBuild(
   const wanted = mergeWanted(rawWanted);
 
   const slugs = [...new Map(wanted.map((card) => [slugifyName(card.name), card.name])).entries()];
-  // Une recherche par nom de carte : c'est l'essentiel de l'attente.
-  const searching = progress.sub(0, 0.8);
-  let searched = 0;
-  const pages = await mapWithConcurrency(slugs, 3, async ([slug, name]) => {
-    const lines = await linesForSlug(slug, name);
-    searched += 1;
-    searching.report(searched / slugs.length, `${searched} / ${slugs.length} cartes cherchées`);
-    return lines;
-  });
-  const allLines = pages.flat();
+  // Le catalogue de toutes les cartes, puis leurs exemplaires : quelques requetes.
+  const allLines = [...(await linesForCards(slugs, progress.sub(0, 0.8))).values()].flat();
 
   const products = await resolveProducts(allLines.map((l) => l.productId), progress.sub(0.8, 0.9));
   const deckLocations = new Set((await listDeckLocations()).map((l) => l.name));
@@ -1527,22 +1543,19 @@ export async function expansionCards(expansionId, progress = silent) {
   const id = Number(expansionId);
   if (!Number.isInteger(id)) throw new CardnexusError('Extension invalide.', 400);
 
-  const products = [];
-  for (let offset = 0; offset < SEARCH_WINDOW; offset += PRODUCT_BATCH) {
-    const res = await call((cn) =>
+  const products = await searchPages(
+    (cn, page) =>
       cn.products.search({
         expansionId: [id],
         productType: { op: 'or', values: ['card'] },
         gameFilters: FAB_ONLY,
         limit: PRODUCT_BATCH,
-        offset,
+        ...page,
       }),
-    );
-    products.push(...(res.data || []));
-    const total = res.pagination?.total;
-    if (total) progress.report(products.length / total, `${formatCount(products.length)} / ${formatCount(total)} cartes`);
-    if (!res.pagination?.hasMore) break;
-  }
+    (found, total) => {
+      if (total) progress.report(found.length / total, `${formatCount(found.length)} / ${formatCount(total)} cartes`);
+    },
+  );
 
   return products.map((product) => {
     productCache.set(product.id, product);
@@ -1686,23 +1699,15 @@ const TIER_RARITIES = { cr: ['Common', 'Rare'], ml: ['Majestic', 'Legendary'] };
 const RARITY_LABELS = { Common: 'des communes', Rare: 'des rares', Majestic: 'des majestics', Legendary: 'des légendaires' };
 const completionCatalogs = {};
 const CARDS_ONLY = { productType: { op: 'or', values: ['card'] } };
-const EXPANSIONS_PER_CHUNK = 20;
 
-/**
- * Tous les produits d'une recherche du catalogue, 200 par page (10 000 au
- * plus). `first` : la premiere page, si elle est deja lue.
- */
-async function allProducts(filters, knownTotal, progress, label, first = null) {
-  const products = first ? [...(first.data || [])] : [];
-  if (first && !first.pagination?.hasMore) return products;
-  for (let offset = products.length; offset < SEARCH_WINDOW; offset += PRODUCT_BATCH) {
-    const res = await call((cn) => cn.products.search({ ...CARDS_ONLY, ...filters, limit: PRODUCT_BATCH, offset }));
-    products.push(...(res.data || []));
-    const total = res.pagination?.total ?? knownTotal;
-    if (total) progress.report(products.length / total, `Catalogue ${label} : ${formatCount(products.length)} / ${formatCount(total)}`);
-    if (!res.pagination?.hasMore) break;
-  }
-  return products;
+/** Tous les produits d'une recherche du catalogue, 200 par page, au curseur. */
+function allProducts(filters, progress, label) {
+  return searchPages(
+    (cn, page) => cn.products.search({ ...CARDS_ONLY, ...filters, limit: PRODUCT_BATCH, ...page }),
+    (products, total) => {
+      if (total) progress.report(products.length / total, `Catalogue ${label} : ${formatCount(products.length)} / ${formatCount(total)}`);
+    },
+  );
 }
 
 /**
@@ -1716,23 +1721,7 @@ async function cardNexusCatalog(tier, progress = silent) {
     const step = progress.sub(index / rarities.length, (index + 1) / rarities.length);
     const label = RARITY_LABELS[rarity];
     const filters = { gameFilters: { game: GAME, filters: { rarity: { op: 'or', values: [rarity] } } } };
-    // La premiere page dit aussi combien il y en a en tout.
-    const first = await call((cn) => cn.products.search({ ...CARDS_ONLY, ...filters, limit: PRODUCT_BATCH, offset: 0 }));
-    const total = first.pagination?.total ?? 0;
-    if (total <= SEARCH_WINDOW) {
-      cards.push(...(await allProducts(filters, total, step, label, first)).map(completionCard));
-      continue;
-    }
-    // Au-dela de 10 000, la recherche ne pagine plus : on decoupe par extensions.
-    const expansions = await listExpansions();
-    const chunks = [];
-    for (let i = 0; i < expansions.length; i += EXPANSIONS_PER_CHUNK) {
-      chunks.push(expansions.slice(i, i + EXPANSIONS_PER_CHUNK).map((exp) => exp.id));
-    }
-    for (const [n, ids] of chunks.entries()) {
-      const part = step.sub(n / chunks.length, (n + 1) / chunks.length);
-      cards.push(...(await allProducts({ ...filters, expansionId: ids }, null, part, label)).map(completionCard));
-    }
+    cards.push(...(await allProducts(filters, step, label)).map(completionCard));
   }
   return cards;
 }

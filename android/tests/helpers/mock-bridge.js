@@ -73,6 +73,18 @@
     ],
   };
 
+  // Pagination comme l'API : par position (offset) ou au curseur ; `nextCursor` tant
+  // qu'il reste des résultats, `total` sur la première page seulement (sans curseur).
+  function paged(all, body) {
+    const offset = body.cursor ? Number(body.cursor) : body.offset || 0;
+    const limit = body.limit || 50;
+    const hasMore = offset + limit < all.length;
+    return {
+      data: all.slice(offset, offset + limit),
+      pagination: { offset, limit, total: body.cursor && !body.includeTotal ? null : all.length, hasMore, nextCursor: hasMore ? String(offset + limit) : null },
+    };
+  }
+
   function handle(method, url, body) {
     const u = new URL(url);
     if (u.host.startsWith('cognito')) {
@@ -230,14 +242,18 @@
         const all = products.filter((p) => p.productType === 'card'
           && rarities.some((r) => String(p.rarity || '').toLowerCase() === r.toLowerCase())
           && (!body.expansionId || body.expansionId.includes(p.expansion?.id)));
-        const offset = body.offset || 0, limit = body.limit || 50;
         window.__catalogCalls = (window.__catalogCalls || 0) + 1;
-        return { data: all.slice(offset, offset + limit), pagination: { offset, limit, total: all.length, hasMore: offset + limit < all.length } };
+        return paged(all, body);
       }
       if (body.expansionId) {
         const all = products.filter((p) => body.expansionId.includes(p.expansion?.id));
-        const offset = body.offset || 0, limit = body.limit || 50;
-        return { data: all.slice(offset, offset + limit), pagination: { offset, limit, total: all.length, hasMore: offset + limit < all.length } };
+        return paged(all, body);
+      }
+      // nameSlugs (1 à 200) : toutes les impressions de ces cartes, comme l'API (0.26.0).
+      if (body.nameSlugs) {
+        window.__nameSlugCalls = (window.__nameSlugCalls || 0) + 1;
+        const wanted = body.nameSlugs.map((slug) => slug.toLowerCase());
+        return paged(products.filter((p) => p.nameSlug && wanted.includes(p.nameSlug.toLowerCase())), body);
       }
       return { data: products.filter((p) => body.productIds.includes(p.id)) };
     }
@@ -249,10 +265,9 @@
       const where = (l) => !body.location || body.location.values.some((v) => (v === null ? unplaced(l) : (l.location || '').toLowerCase() === v.toLowerCase()));
       const game = (l) => !body.gameFilters?.game || (l.game || 'fab') === body.gameFilters.game;
       const inExpansion = (l) => !body.expansionId || body.expansionId.includes(products.find((p) => p.id === l.productId)?.expansion?.id);
-      const all = inv.filter((l) => l.quantity > 0 && where(l) && game(l) && inExpansion(l) && (!body.name && !body.nameSlug ? true : hit(products.find((p) => p.id === l.productId) || { name: '', nameSlug: '' })));
-      const offset = body.offset || 0, limit = body.limit || 50;
-      const data = all.slice(offset, offset + limit);
-      return { data, pagination: { offset, limit, total: all.length, hasMore: offset + limit < all.length } };
+      const ofProducts = (l) => !body.productIds || body.productIds.map(String).includes(String(l.productId));
+      const all = inv.filter((l) => l.quantity > 0 && where(l) && game(l) && inExpansion(l) && ofProducts(l) && (!body.name && !body.nameSlug ? true : hit(products.find((p) => p.id === l.productId) || { name: '', nameSlug: '' })));
+      return paged(all, body);
     }
     if (path.startsWith('/inventory/') && method === 'DELETE' && !path.startsWith('/inventory/locations')) {
       const id = decodeURIComponent(path.slice('/inventory/'.length));

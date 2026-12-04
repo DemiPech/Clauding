@@ -24,6 +24,12 @@ test('récap : le moins d’endroits possible, retouche puis réinitialisation',
     locations: [place('Deck A', 'deck', 'blue'), place('Binder'), place('Boîte 1'), place('Boîte 2'), place('Boîte 3')],
   });
   await computeBuild(page, 'Nouveau deck');
+  // Toute la liste en une recherche au catalogue (nameSlugs), puis ses exemplaires
+  // (productIds) : plus de recherche carte par carte.
+  const bodies = await page.evaluate(() => window.__requests.filter((r) => /inventory\/search|products\/search/.test(r.url)).map((r) => JSON.parse(r.body)));
+  assert.deepEqual(bodies.filter((b) => b.nameSlugs).map((b) => b.nameSlugs), [['dorinthea-ironsong', 'buckwild', 'sink-below']]);
+  assert.equal(bodies.filter((b) => b.productIds && !b.nameSlugs && b.gameFilters).length, 1, 'une recherche des exemplaires');
+  assert.equal(bodies.filter((b) => b.nameSlug || b.name).length, 0, 'aucune recherche par nom');
   const count = () => page.textContent('#build-pickup-count');
   // Ni Boîte 1 ni Boîte 2 : le Binder couvre déjà les rouges et les Sink Below.
   assert.equal(await count(), '3 endroits · 8 cartes');
