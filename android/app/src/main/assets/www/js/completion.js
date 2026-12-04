@@ -30,7 +30,8 @@ const isSingle = (types) => types.some((type) => SINGLE_TYPES.includes(type));
  * arme ou un équipement (`includeGear` : les compter ou non).
  * Rend une ligne par carte à compléter : { key, name, pitch, rarity, types,
  * classes, talents, target, owned, missing, price, printings, imageUrl } ;
- * `price` : la moins chère de ses impressions (euros), ou null.
+ * `price` : la moins chère de ses impressions (euros), ou null ; `priceSource`
+ * 'cardmarket' ou 'cardnexus' (voir productPriceInfo).
  */
 export function completionRows(
   cards,
@@ -59,6 +60,7 @@ export function completionRows(
         imageUrl: card.imageUrl || null,
         target: isSingle(types) ? Math.min(1, target) : target,
         price: null,
+        priceSource: null,
         printings: [],
       };
       rows.set(key, row);
@@ -66,7 +68,10 @@ export function completionRows(
     // La rarete la plus basse de ses impressions : la plus facile a trouver.
     if (RARITY_ORDER.indexOf(card.rarity) < RARITY_ORDER.indexOf(row.rarity)) row.rarity = card.rarity;
     if (!row.imageUrl && card.imageUrl) row.imageUrl = card.imageUrl;
-    if (card.price != null && (row.price == null || card.price < row.price)) row.price = card.price;
+    if (card.price != null && (row.price == null || card.price < row.price)) {
+      row.price = card.price;
+      row.priceSource = card.priceSource || 'cardmarket';
+    }
     row.printings.push({
       expansion: card.expansion || null,
       printNumber: card.printNumber || null,
@@ -96,23 +101,41 @@ export function completionTotals(rows) {
     absent: rows.filter((row) => row.owned === 0).length,
     cost: Math.round(priced.reduce((sum, row) => sum + row.price * row.missing, 0) * 100) / 100,
     unpriced: rows.length - priced.length,
+    // Cartes dont le prix est celui d'une annonce CardNexus (pas de valeur Cardmarket).
+    cardnexusPriced: priced.filter((row) => row.priceSource === 'cardnexus').length,
   };
 }
 
 /**
- * Prix d'une impression du catalogue CardNexus : la valeur de marché
- * Cardmarket (euros) en finition Standard, sinon la moins chère des finitions.
+ * Prix d'une impression du catalogue CardNexus, en euros : { price, source }.
+ *
+ * - `cardmarket` : la valeur de marché Cardmarket, en finition Standard, sinon
+ *   la moins chère des finitions. Depuis l'API 1.0 (27 octobre 2026), ce bloc
+ *   n'est rendu qu'aux clés qui ont la permission de données `market-values`.
+ * - `cardnexus`, à défaut : l'annonce la moins chère sur CardNexus (`low`,
+ *   convertie en euros), rendue à tous, mais seulement s'il y a une annonce.
  */
-export function productPrice(product) {
+export function productPriceInfo(product) {
   const blocks = product?.pricesByFinish || {};
-  const value = (finish) => {
-    const market = blocks[finish]?.cardmarket;
+  const pick = (read) => {
+    const standard = read(blocks.Standard);
+    if (standard != null) return standard;
+    const others = Object.values(blocks).map(read).filter((v) => v != null);
+    return others.length ? Math.min(...others) : null;
+  };
+  const cardmarket = pick((block) => {
+    const market = block?.cardmarket;
     return market && market.currency !== 'USD' && Number.isFinite(market.marketValue) && market.marketValue > 0
       ? market.marketValue
       : null;
-  };
-  const standard = value('Standard');
-  if (standard != null) return standard;
-  const others = Object.keys(blocks).map(value).filter((v) => v != null);
-  return others.length ? Math.min(...others) : null;
+  });
+  if (cardmarket != null) return { price: cardmarket, source: 'cardmarket' };
+  const cardnexus = pick((block) => {
+    const low = block?.cardnexus?.low;
+    return low && low.currency === 'EUR' && Number.isFinite(low.amount) && low.amount > 0 ? low.amount : null;
+  });
+  return cardnexus != null ? { price: cardnexus, source: 'cardnexus' } : { price: null, source: null };
 }
+
+/** Le prix seul (voir productPriceInfo). */
+export const productPrice = (product) => productPriceInfo(product).price;

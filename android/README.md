@@ -229,15 +229,18 @@ gardées d'une fois sur l'autre. Le résultat se copie en texte (« 2x Sink Belo
 
 **Prix** : la valeur de marché Cardmarket (euros) donnée par le catalogue CardNexus, en finition
 Standard (sinon la moins chère des finitions), et pour une carte la moins chère de ses
-impressions. L'en-tête estime le coût pour tout compléter (prix × exemplaires manquants) et
+impressions. Depuis l'API 1.0 (27 octobre 2026), CardNexus ne donne ce prix qu'aux clés qui ont la
+permission de données `market-values` (à demander dans Settings → API). À défaut, l'app prend
+l'annonce la moins chère sur CardNexus (bloc `cardnexus`, en euros) : ce prix est marqué d'un
+astérisque, et l'en-tête dit combien de cartes en ont un. L'en-tête estime le coût pour tout compléter (prix × exemplaires manquants) et
 signale les cartes sans prix. Les prix sont ceux du moment où le catalogue a été lu. Toutes les finitions, langues
 et états comptent, quel que soit l'emplacement.
 
 **Catalogue** (toutes éditions) : la liste des cartes vient de [Card Vault](https://cardvault.fabtcg.com),
 la base officielle (`js/cardvault.js`) : toutes les cartes imprimées en anglais de chaque rareté,
 avec classes et talents tirés de leur ligne de type (Pirate, Necromancer, Revered… compris). Card
-Vault n'a pas de prix : ils viennent du catalogue CardNexus (une recherche par rareté, découpée
-par extensions au-delà de 10 000 cartes), rattaché carte par carte (identifiant, sinon nom +
+Vault n'a pas de prix : ils viennent du catalogue CardNexus (une recherche par rareté, au
+curseur), rattaché carte par carte (identifiant, sinon nom +
 pitch). Si Card Vault ne répond pas, le catalogue CardNexus sert seul ; si CardNexus ne répond
 pas, la liste s'affiche sans prix. Le mode par extension, lui, lit l'extension sur CardNexus.
 
@@ -362,21 +365,31 @@ décrit chaque route).
 - Les appels passent par le **SDK officiel** ([cardnexus/cardnexus-sdk](https://github.com/cardnexus/cardnexus-sdk)) :
   `client.lines.search`, `client.bulkOperations.update`, `client.locations.create`, etc. Il est
   écrit en TypeScript et n'est pas publié sur npm : `android/sdk/` l'assemble en un seul fichier,
-  `js/vendor/cardnexus-sdk.js` (54 Ko), à partir du commit figé dans `android/sdk/SDK_VERSION`.
+  `js/vendor/cardnexus-sdk.js` (SDK 0.4.0), à partir du commit figé dans `android/sdk/SDK_VERSION`.
   Pour changer de version : modifier `SDK_VERSION`, puis `cd android/sdk && npm ci && npm run build`.
   Le CI vérifie que le fichier embarqué correspond bien à ce commit.
 - Le SDK fait ses requêtes avec `fetch` ; l'app lui en fournit un (`sdkFetch`, dans `js/http.js`)
   qui passe par le pont natif, comme le reste. Ses reprises automatiques sont coupées : l'app
-  garde sa propre régulation (ci-dessous) et ne rejoue jamais un `409` (nom déjà pris).
+  garde sa propre régulation (ci-dessous).
 - Le SDK accepte une clé d'idempotence mais n'envoie pas l'en-tête : l'app pose elle-même
   `Idempotency-Key` sur les écritures.
 
 - Les lectures d'endroits passent par `POST /inventory/search` : 200 lignes par page contre 100
   pour `GET /inventory`, et jusqu'à 50 endroits dans une même requête (filtre `location` en
-  `op: "or"`). Elle pagine par position, dans la limite de 10 000 lignes.
+  `op: "or"`). Recherches d'inventaire et de catalogue paginent au curseur (`nextCursor`), sans
+  limite de profondeur ; une réponse sans curseur continue par position.
+- **Monter un deck** coûte quelques requêtes quelle que soit la taille de la liste : toutes les
+  impressions des cartes en une recherche au catalogue (`nameSlugs`, 200 noms par requête), puis
+  leurs exemplaires (`productIds`, 200 par requête). Une carte introuvable sous son slug (nom
+  ponctué) est encore cherchée seule, par slug puis par nom.
 - Limite : 60 requêtes par minute et par compte. L'app s'auto-limite à 55. Sur un `429`, elle
   attend la durée indiquée par `Retry-After` et rejoue la requête, jusqu'à 3 fois. Les écritures
   gardent leur `Idempotency-Key`, donc une reprise ne s'applique qu'une fois.
+- **409** : selon leur `code`. `INVENTORY_BUSY` (un import, une modification en masse ou une mise à
+  jour des prix occupe l'inventaire) et `IDEMPOTENCY_IN_PROGRESS` sont des attentes : l'app patiente
+  `data.retryAfter` secondes (pause affichée) et rejoue la requête à l'identique, jusqu'à 6 fois.
+  `CONFLICT` est un nom déjà pris ; les autres codes (`CLIENT_REQUEST_ID_REUSED`…) s'affichent avec
+  leur motif. Un `403 DATA_PERMISSION_REQUIRED` nomme la permission manquante.
 
 ## Comment c'est fait
 

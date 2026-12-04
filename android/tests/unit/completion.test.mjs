@@ -28,7 +28,7 @@ test('toutes éditions confondues : 2 + 2 Sink Below = 4, rien à compléter', (
     ['Pummel', 3, 3, 0, 3, 'common'],
   ]);
   assert.deepEqual(rows[2].printings.map((p) => p.expansion), ['HVY', 'HNT']);
-  assert.deepEqual(completionTotals(rows), { cards: 3, missing: 6, absent: 2, cost: 0, unpriced: 3 });
+  assert.deepEqual(completionTotals(rows), { cards: 3, missing: 6, absent: 2, cost: 0, unpriced: 3, cardnexusPriced: 0 });
 });
 
 test('tokens et raretés supérieures exclus ; héros, armes et équipements au choix, à 1 exemplaire', () => {
@@ -65,7 +65,29 @@ test('prix : la moins chère des impressions, coût total, cartes sans prix', as
   ];
   const rows = completionRows(cards, new Map([['snatch-1', 1]]), { rarities: TIERS.ml });
   assert.deepEqual(rows.map((r) => [r.name, r.price, r.missing]), [['Crown', 30, 1], ['Sans Prix', null, 3], ['Snatch', 4, 2]]);
-  assert.deepEqual(completionTotals(rows), { cards: 3, missing: 6, absent: 2, cost: 38, unpriced: 1 });
+  assert.deepEqual(completionTotals(rows), { cards: 3, missing: 6, absent: 2, cost: 38, unpriced: 1, cardnexusPriced: 0 });
   // Les communes et rares ne voient pas ces cartes.
   assert.equal(completionRows(cards, new Map()).length, 0);
+});
+
+test('prix : Cardmarket d’abord, sinon l’annonce la moins chère de CardNexus', async () => {
+  const { productPriceInfo, completionRows, completionTotals } = await import('../../app/src/main/assets/www/js/completion.js');
+  const cn = (amount, currency = 'EUR') => ({ cardnexus: { low: { amount, currency }, listingCount: 3, availableQuantity: 5, regions: {} } });
+  // Avec la permission market-values : Cardmarket, même si une annonce est moins chère.
+  assert.deepEqual(
+    productPriceInfo({ pricesByFinish: { Standard: { cardmarket: { currency: 'EUR', marketValue: 3.2 }, ...cn(2.5) } } }),
+    { price: 3.2, source: 'cardmarket' },
+  );
+  // Sans elle (API 1.0) : seul le bloc cardnexus reste ; Standard d'abord, sinon la moins chère.
+  assert.deepEqual(productPriceInfo({ pricesByFinish: { Standard: cn(2.5), 'Rainbow Foil': cn(1.9) } }), { price: 2.5, source: 'cardnexus' });
+  assert.deepEqual(productPriceInfo({ pricesByFinish: { 'Cold Foil': cn(40), 'Rainbow Foil': cn(9) } }), { price: 9, source: 'cardnexus' });
+  // Un prix d'annonce dans une autre devise n'est pas mélangé aux euros.
+  assert.deepEqual(productPriceInfo({ pricesByFinish: { Standard: cn(3, 'USD') } }), { price: null, source: null });
+  assert.deepEqual(productPriceInfo({}), { price: null, source: null });
+
+  const card = (productId, price, priceSource) => ({ productId, key: 'k', name: 'K', pitch: 1, rarity: 'common', types: ['Action'], price, priceSource });
+  const rows = completionRows([card('a', 2.5, 'cardnexus'), card('b', 1.2, 'cardmarket')], new Map());
+  assert.deepEqual([rows[0].price, rows[0].priceSource], [1.2, 'cardmarket'], 'la moins chère des impressions, avec sa source');
+  const only = completionRows([card('a', 2.5, 'cardnexus')], new Map());
+  assert.equal(completionTotals(only).cardnexusPriced, 1);
 });

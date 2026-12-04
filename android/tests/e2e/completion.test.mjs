@@ -100,7 +100,9 @@ test('majestics et légendaires : prix, coût total et tri par prix', async () =
     inv: [line('a', 'p5', 1, 'Classeur')],
     locations: [place('Classeur')],
     rarity: { p4: 'Legendary', p5: 'Majestic' },
-    prices: { p4: 45, p5: 12.5, e5: 8.2 },
+    prices: { p4: 45, p5: 12.5 },
+    // Kayo : pas de prix Cardmarket (clé sans market-values), l'annonce CardNexus la moins chère.
+    cnPrices: { e5: 8.2 },
   });
   await page.click('[data-tab="tools"]');
   await page.click('#tool-completion');
@@ -111,12 +113,15 @@ test('majestics et légendaires : prix, coût total et tri par prix', async () =
 
   // Coût : 2 × 12,50 + 1 × 45 (héros : un exemplaire) + 3 × 8,20 = 94,60 €.
   assert.deepEqual(await texts(page, '#completion-stats .stat'), [
-    '3 cartes à compléter', '6 exemplaires manquants', '2 cartes absentes', '≈ 94,60 € pour compléter',
+    '3 cartes à compléter', '6 exemplaires manquants', '2 cartes absentes', '≈ 94,60 € pour compléter (1 au prix d\'une annonce CardNexus)',
   ]);
   await page.selectOption('#completion-group', 'none');
   await page.selectOption('#completion-sort', 'price-desc');
   assert.deepEqual(await texts(page, '.completion-name'), ['Dorinthea Ironsong', 'Enlightened Strike', 'Kayo, Armed and Dangerous']);
   assert.deepEqual(await texts(page, '.completion-price'), ['45,00 €', '12,50 €', '8,20 €']);
+  // Le prix CardNexus est signalé (astérisque, et sa source en infobulle).
+  assert.deepEqual(await page.$$eval('.completion-price', (cells) => cells.map((c) => c.classList.contains('is-cardnexus'))), [false, false, true]);
+  assert.match(await page.getAttribute('.completion-price.is-cardnexus', 'title'), /Annonce la moins chère sur CardNexus/);
   await page.selectOption('#completion-sort', 'price-asc');
   assert.deepEqual(await texts(page, '.completion-name'), ['Kayo, Armed and Dangerous', 'Enlightened Strike', 'Dorinthea Ironsong']);
   assert.deepEqual(await texts(page, '#completion-rarities .chip'), ['Toutes', 'Majestics', 'Légendaires']);

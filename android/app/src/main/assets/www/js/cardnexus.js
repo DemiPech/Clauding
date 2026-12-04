@@ -15,7 +15,7 @@
  */
 import CardNexus, { APIError } from './vendor/cardnexus-sdk.js';
 import { cardImageUrl, fabraryIdentifier } from './fabrary.js';
-import { completionRows, productPrice, TIERS } from './completion.js';
+import { completionRows, productPriceInfo, TIERS } from './completion.js';
 import { vaultCardClasses, vaultCatalog } from './cardvault.js';
 import { storeGet, storeSet } from './store.js';
 import { sdkFetch, uuid } from './http.js';
@@ -1569,7 +1569,7 @@ export async function expansionCards(expansionId, progress = silent) {
       expansion: product.expansion?.code || product.expansion?.name || null,
       classes: (attrs.classes || []).filter((c) => c && c !== 'NotClassed'),
       talents: attrs.talents || [],
-      price: productPrice(product),
+      ...priceOf(product),
       rarity: cardRarity(product),
       finishes: product.finishes?.length ? product.finishes : ['Standard'],
       languages: product.languages || [],
@@ -1676,6 +1676,12 @@ const COMPLETION_CATALOG_STORAGE = 'completion_catalog';
 // Le catalogue bouge a chaque extension : on le relit au bout d'une semaine.
 const COMPLETION_CATALOG_TTL_MS = 7 * 24 * 3600 * 1000;
 
+/** Prix et source du prix d'une impression : { price, priceSource }. */
+const priceOf = (product) => {
+  const { price, source } = productPriceInfo(product);
+  return { price, priceSource: source };
+};
+
 /** Une impression du catalogue, reduite a ce qu'il faut pour completer. */
 function completionCard(product) {
   const attrs = product.attributes || {};
@@ -1690,7 +1696,7 @@ function completionCard(product) {
     talents: attrs.talents || [],
     expansion: product.expansion?.code || product.expansion?.name || null,
     printNumber: product.printNumber || null,
-    price: productPrice(product),
+    ...priceOf(product),
   };
 }
 

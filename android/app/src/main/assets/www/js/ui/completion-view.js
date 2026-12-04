@@ -285,7 +285,11 @@ function renderResult() {
     plural(totals.cards, 'carte') + ' à compléter',
     plural(totals.missing, 'exemplaire') + ' manquant' + (totals.missing > 1 ? 's' : ''),
     plural(totals.absent, 'carte') + ' absente' + (totals.absent > 1 ? 's' : ''),
-    `≈ ${euros(totals.cost)} pour compléter` + (totals.unpriced ? ` (${totals.unpriced} sans prix)` : ''),
+    `≈ ${euros(totals.cost)} pour compléter` +
+      ([
+        totals.unpriced ? `${totals.unpriced} sans prix` : null,
+        totals.cardnexusPriced ? `${totals.cardnexusPriced} au prix d'une annonce CardNexus` : null,
+      ].filter(Boolean).join(', ').replace(/^(.+)$/, ' ($1)')),
   ]
     .map((text) => `<li class="stat">${escapeHtml(text)}</li>`)
     .join('');
@@ -456,7 +460,7 @@ function rowNode(row) {
       <span class="completion-meta">${escapeHtml(meta)}</span>
     </span>
     <span class="completion-count">${row.owned} / ${row.target}</span>
-    <span class="completion-price${row.price == null ? ' is-unknown' : ''}" title="Prix Cardmarket, l'unité">${escapeHtml(euros(row.price))}</span>
+    <span class="completion-price${row.price == null ? ' is-unknown' : ''}${row.priceSource === 'cardnexus' ? ' is-cardnexus' : ''}" title="${row.priceSource === 'cardnexus' ? "Annonce la moins chère sur CardNexus (pas de prix Cardmarket), l'unité" : "Prix Cardmarket, l'unité"}">${escapeHtml(euros(row.price))}</span>
     <span class="completion-missing">−${row.missing}</span>
   `;
   return li;
