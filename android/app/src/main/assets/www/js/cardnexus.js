@@ -1800,12 +1800,12 @@ export async function matchDecklist(entries, { expansionId = null } = {}, progre
   const expansionOf = (product) => product.expansion?.id ?? product.expansionId ?? null;
   const released = (product) => expansions.get(expansionOf(product))?.releaseDate || '';
 
-  // A defaut du meme nom, un nom qui le prolonge (« Surgical Gloves - Rainbow Foil ») :
-  // une seule impression rapprochee ainsi, et signalee.
+  // A defaut du meme nom, un nom qui le contient en mots entiers, prolonge avant ou apres
+  // (« Surgical Gloves - Rainbow Foil », « Pitch Surgical Gloves ») : rapproche et signale.
   const looseCard = (product, entry) => {
     const pitch = product.attributes?.pitch ?? null;
     return (
-      slugifyName(cleanName(product.name)).startsWith(`${slugifyName(entry.name)}-`) &&
+      `-${slugifyName(cleanName(product.name))}-`.includes(`-${slugifyName(entry.name)}-`) &&
       (!entry.pitch || Number(pitch) === Number(entry.pitch))
     );
   };

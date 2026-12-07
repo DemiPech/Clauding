@@ -90,18 +90,19 @@ test('depuis une liste ouverte : « Ajouter à ma collection » prépare l’imp
   await context.close();
 });
 
-test('nom prolongé chez CardNexus (« … - Rainbow Foil ») : rapproché et signalé', async () => {
+test('nom prolongé chez CardNexus (« … - Rainbow Foil », « Pitch … ») : rapproché et signalé', async () => {
   const { page, context, errors } = await openApp({ inv: [], locations: [place('Classeur')], globals: { __mockLooseProduct: true } });
   await openImport(page);
   await page.click('#import-paste summary');
-  await page.fill('#import-paste-text', '3x Pummel (red)\n1x Surgical Gloves');
+  await page.fill('#import-paste-text', '3x Pummel (red)\n1x Surgical Gloves\n1x Plague Mask');
   await page.click('#import-paste-run');
   await page.waitForSelector('#import-paste-result:not([hidden])');
   assert.doesNotMatch(await page.textContent('#import-paste-summary'), /introuvable/);
   const issues = await texts(page, '#import-paste-issues li');
   assert.ok(issues.includes('1x Surgical Gloves : rapprochée de « Surgical Gloves - Rainbow Foil » (KYO005), à vérifier'), issues.join(' | '));
+  assert.ok(issues.includes('1x Plague Mask : rapprochée de « Pitch Plague Mask » (KYO006), à vérifier'), issues.join(' | '));
   await page.click('#import-paste-add');
-  await toast(page, /4 cartes au brouillon/);
+  await toast(page, /5 cartes au brouillon/);
   assert.deepEqual(errors, []);
   await context.close();
 });
