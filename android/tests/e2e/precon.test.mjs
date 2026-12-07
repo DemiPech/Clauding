@@ -38,7 +38,7 @@ test('liste collée : extension proposée, impressions choisies, ajoutées au br
   ]);
   assert.equal(await page.textContent('#import-paste-summary'), "13 cartes (6 différentes) · 4 prises dans Heavy Hitters · 1 dans d'autres extensions · 1 introuvable");
   assert.deepEqual(await texts(page, '#import-paste-issues li'), [
-    '1x Carte Inconnue (bleu) : introuvable au catalogue, non ajoutée',
+    "1x Carte Inconnue (bleu) : absente du catalogue CardNexus (carte récente ?), non ajoutée. Si elle apparaît dans la liste de l'extension, touchez-la pour l'ajouter.",
     '3x Sink Below (rouge) : pas dans cette extension, prise dans Armory Deck: Kayo (AKO008)',
   ]);
 
@@ -86,6 +86,22 @@ test('depuis une liste ouverte : « Ajouter à ma collection » prépare l’imp
   assert.equal(await page.textContent('#app-title'), 'Importer');
   // Liste test : Dorinthea, 3 + 2 Buckwild, 2 Sink Below.
   assert.match(await page.textContent('#import-paste-summary'), /^8 cartes \(4 différentes\)/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('nom prolongé chez CardNexus (« … - Rainbow Foil ») : rapproché et signalé', async () => {
+  const { page, context, errors } = await openApp({ inv: [], locations: [place('Classeur')], globals: { __mockLooseProduct: true } });
+  await openImport(page);
+  await page.click('#import-paste summary');
+  await page.fill('#import-paste-text', '3x Pummel (red)\n1x Surgical Gloves');
+  await page.click('#import-paste-run');
+  await page.waitForSelector('#import-paste-result:not([hidden])');
+  assert.doesNotMatch(await page.textContent('#import-paste-summary'), /introuvable/);
+  const issues = await texts(page, '#import-paste-issues li');
+  assert.ok(issues.includes('1x Surgical Gloves : rapprochée de « Surgical Gloves - Rainbow Foil » (KYO005), à vérifier'), issues.join(' | '));
+  await page.click('#import-paste-add');
+  await toast(page, /4 cartes au brouillon/);
   assert.deepEqual(errors, []);
   await context.close();
 });

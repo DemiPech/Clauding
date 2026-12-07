@@ -211,8 +211,10 @@ Outils → **Importer des cartes**, pour saisir un booster ou un achat :
   impressions de ses cartes sont cherchées en une requête (`nameSlugs`), et l'extension qui en
   contient le plus est proposée (celle de l'Armory Deck ou du Blitz Deck) ; une autre se choisit
   dans la liste. Chaque carte prend son impression dans cette extension (la version ordinaire
-  plutôt qu'une Marvel), sinon dans l'extension la plus récente qui l'a (signalé) ; une carte
-  introuvable est signalée et laissée de côté. « Ajouter au brouillon » verse le tout dans le
+  plutôt qu'une Marvel), sinon dans l'extension la plus récente qui l'a (signalé). Une carte que
+  CardNexus nomme autrement (« Surgical Gloves - Rainbow Foil ») est rapprochée par le début de son
+  nom, et signalée « à vérifier » ; une carte absente du catalogue CardNexus (souvent une carte
+  toute récente) est signalée et laissée de côté. « Ajouter au brouillon » verse le tout dans le
   brouillon d'import (finition Standard, sinon la seule existante), à vérifier avant « Ajouter ».
 
 ## Cartes à compléter

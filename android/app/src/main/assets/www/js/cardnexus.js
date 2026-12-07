@@ -1800,7 +1800,23 @@ export async function matchDecklist(entries, { expansionId = null } = {}, progre
   const expansionOf = (product) => product.expansion?.id ?? product.expansionId ?? null;
   const released = (product) => expansions.get(expansionOf(product))?.releaseDate || '';
 
-  const candidates = wanted.map((entry) => products.filter((product) => sameCard(product, entry)));
+  // A defaut du meme nom, un nom qui le prolonge (« Surgical Gloves - Rainbow Foil ») :
+  // une seule impression rapprochee ainsi, et signalee.
+  const looseCard = (product, entry) => {
+    const pitch = product.attributes?.pitch ?? null;
+    return (
+      slugifyName(cleanName(product.name)).startsWith(`${slugifyName(entry.name)}-`) &&
+      (!entry.pitch || Number(pitch) === Number(entry.pitch))
+    );
+  };
+  const loose = new Set();
+  const candidates = wanted.map((entry, index) => {
+    const exact = products.filter((product) => sameCard(product, entry));
+    if (exact.length) return exact;
+    const near = products.filter((product) => looseCard(product, entry));
+    if (near.length) loose.add(index);
+    return near;
+  });
   // Combien de cartes de la liste chaque extension contient.
   const coverage = new Map();
   candidates.forEach((list) => {
@@ -1832,6 +1848,7 @@ export async function matchDecklist(entries, { expansionId = null } = {}, progre
       pitch: entry.pitch ?? null,
       quantity: entry.quantity,
       inExpansion: Boolean(inChosen.length),
+      loose: loose.has(index),
       product: product
         ? {
             productId: product.id,

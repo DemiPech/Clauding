@@ -47,6 +47,11 @@
     // Sink Below réimprimée dans un Armory Deck : même carte (fabId) que p3.
     { ...E('e8', 'Sink Below (Red)', 'sink-below', 1, 'Common', 'AKO008', ['Standard'], { types: ['Defense Reaction'] }), expansion: { id: 8, name: 'Armory Deck: Kayo', code: 'AKO' } },
   );
+  // Sur demande (__mockLooseProduct) : une carte que CardNexus nomme avec sa finition
+  // (« … - Rainbow Foil »), rapprochée par le début du nom.
+  if (window.__mockLooseProduct) products.push(
+    { ...E('e9', 'Surgical Gloves - Rainbow Foil', 'surgical-gloves-rainbow-foil', null, 'Rare', 'KYO005', ['Rainbow Foil'], { types: ['Equipment'] }), expansion: { id: 9, name: 'Kayo Blitz Deck', code: 'KYO' } },
+  );
   const expansions = [
     { id: 7, name: 'Heavy Hitters', code: 'HVY', releaseDate: '2023-11-03T00:00:00.000Z', cardCount: 5, languages: ['en', 'fr'] },
     { id: 3, name: 'Welcome to Rathe', code: 'WTR', releaseDate: '2019-10-11T00:00:00.000Z', cardCount: 0, languages: ['en'] },

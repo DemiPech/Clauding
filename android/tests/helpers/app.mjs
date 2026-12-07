@@ -69,6 +69,7 @@ export async function openApp({
   vault,
   vaultCards,
   delay,
+  globals = {},
   storage = {},
   waitFor = '#places:not([hidden])',
 } = {}) {
@@ -90,7 +91,7 @@ export async function openApp({
   await context.route('https://content.fabrary.net/**', (route) => route.fulfill({ status: 404, body: '' }));
 
   await context.addInitScript(
-    ({ inv, locations, classes, talents, exp, rarity, prices, cnPrices, vault, vaultCards, delay, storage }) => {
+    ({ inv, locations, classes, talents, exp, rarity, prices, cnPrices, vault, vaultCards, delay, globals, storage }) => {
       const defaults = { snapshot_interval_h: '0', ...storage };
       for (const [key, value] of Object.entries(defaults)) {
         if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
@@ -106,8 +107,9 @@ export async function openApp({
       if (cnPrices) window.__mockCnPrices = cnPrices;
       if (vault) window.__mockCardVault = vault;
       if (vaultCards) window.__mockVaultCards = vaultCards;
+      Object.assign(window, globals);
     },
-    { inv, locations, classes, talents, exp, rarity, prices, cnPrices, vault, vaultCards, delay, storage },
+    { inv, locations, classes, talents, exp, rarity, prices, cnPrices, vault, vaultCards, delay, globals, storage },
   );
   await context.addInitScript({ path: MOCK_BRIDGE });
 

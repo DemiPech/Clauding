@@ -721,6 +721,7 @@ function renderPastedList() {
   const inside = found.filter((item) => item.inExpansion);
   const elsewhere = found.filter((item) => !item.inExpansion);
   const lost = match.items.filter((item) => !item.product);
+  const near = found.filter((item) => item.loose);
 
   paste.expansion.replaceChildren(
     ...match.expansions.map((exp) => {
@@ -740,7 +741,14 @@ function renderPastedList() {
     .join(' · ');
   paste.issues.replaceChildren(
     ...lost.map((item) =>
-      Object.assign(document.createElement('li'), { textContent: `${item.quantity}x ${cardLabel(item)} : introuvable au catalogue, non ajoutée` }),
+      Object.assign(document.createElement('li'), {
+        textContent: `${item.quantity}x ${cardLabel(item)} : absente du catalogue CardNexus (carte récente ?), non ajoutée. Si elle apparaît dans la liste de l'extension, touchez-la pour l'ajouter.`,
+      }),
+    ),
+    ...near.map((item) =>
+      Object.assign(document.createElement('li'), {
+        textContent: `${item.quantity}x ${cardLabel(item)} : rapprochée de « ${item.product.name} » (${item.product.printNumber || '?'}), à vérifier`,
+      }),
     ),
     ...elsewhere.map((item) =>
       Object.assign(document.createElement('li'), {
