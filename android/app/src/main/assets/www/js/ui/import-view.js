@@ -671,7 +671,149 @@ els.list.addEventListener('click', (event) => {
 els.clear.addEventListener('click', clearImport);
 els.apply.addEventListener('click', applyImport);
 
+// --- Ajouter une liste (deck préconstruit) ---------------------------------------
+
+const paste = {
+  box: $('#import-paste'),
+  text: $('#import-paste-text'),
+  run: $('#import-paste-run'),
+  note: $('#import-paste-note'),
+  result: $('#import-paste-result'),
+  expansion: $('#import-paste-expansion'),
+  summary: $('#import-paste-summary'),
+  issues: $('#import-paste-issues'),
+  add: $('#import-paste-add'),
+  cancel: $('#import-paste-cancel'),
+  // La liste rapprochée : { source: { text } | { entries }, match }.
+  state: null,
+};
+
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+
+/** Rapproche la liste du catalogue ; `expansionId` : l'extension choisie, sinon la proposée. */
+async function matchPastedList(source, expansionId = null) {
+  paste.run.disabled = true;
+  paste.add.disabled = true;
+  paste.note.textContent = 'Recherche des cartes au catalogue…';
+  try {
+    const res = await fetch('/api/cardnexus/match-list', {
+      method: 'POST',
+      body: JSON.stringify({ ...source, expansionId }),
+    });
+    const match = await res.json();
+    if (!res.ok) throw new Error(match.error || `Erreur ${res.status}`);
+    paste.state = { source, match };
+    paste.note.textContent = '';
+    renderPastedList();
+  } catch (err) {
+    paste.note.textContent = err.message;
+  } finally {
+    paste.run.disabled = false;
+    paste.add.disabled = false;
+  }
+}
+
+function renderPastedList() {
+  const { match } = paste.state;
+  const chosen = match.expansions.find((exp) => exp.id === match.expansionId);
+  const total = match.items.reduce((sum, item) => sum + item.quantity, 0);
+  const found = match.items.filter((item) => item.product);
+  const inside = found.filter((item) => item.inExpansion);
+  const elsewhere = found.filter((item) => !item.inExpansion);
+  const lost = match.items.filter((item) => !item.product);
+
+  paste.expansion.replaceChildren(
+    ...match.expansions.map((exp) => {
+      const option = new Option(`${exp.name} — ${plural(exp.matched, 'carte')} de la liste`, exp.id);
+      option.selected = exp.id === match.expansionId;
+      return option;
+    }),
+  );
+  paste.expansion.disabled = match.expansions.length < 2;
+  paste.summary.textContent = [
+    `${plural(total, 'carte')} (${plural(match.items.length, 'différente')})`,
+    chosen ? `${inside.length} prise${inside.length > 1 ? 's' : ''} dans ${chosen.name}` : null,
+    elsewhere.length ? `${elsewhere.length} dans d'autres extensions` : null,
+    lost.length ? `${lost.length} introuvable${lost.length > 1 ? 's' : ''}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  paste.issues.replaceChildren(
+    ...lost.map((item) =>
+      Object.assign(document.createElement('li'), { textContent: `${item.quantity}x ${cardLabel(item)} : introuvable au catalogue, non ajoutée` }),
+    ),
+    ...elsewhere.map((item) =>
+      Object.assign(document.createElement('li'), {
+        textContent: `${item.quantity}x ${cardLabel(item)} : pas dans cette extension, prise dans ${item.product.expansionName || item.product.expansion} (${item.product.printNumber || '?'})`,
+      }),
+    ),
+  );
+  paste.add.disabled = !found.length;
+  paste.result.hidden = false;
+}
+
+/** Verse la liste rapprochée dans le brouillon d'import (on vérifie, puis « Ajouter »). */
+async function addPastedList() {
+  const { match } = paste.state || {};
+  if (!match) return;
+  let cards = 0;
+  for (const item of match.items) {
+    if (!item.product) continue;
+    const { productId, finishes } = item.product;
+    const finish = finishes.includes('Standard') ? 'Standard' : finishes[0] || 'Standard';
+    const key = countKey(productId, finish);
+    imp.counts.set(key, (imp.counts.get(key) || 0) + item.quantity);
+    imp.known.set(String(productId), {
+      name: item.product.name,
+      pitch: item.product.pitch,
+      printNumber: item.product.printNumber,
+      expansion: item.product.expansion,
+    });
+    cards += item.quantity;
+  }
+  saveDraft();
+  updateImportBar();
+  closePastedList({ clear: true });
+  showToast(`${plural(cards, 'carte')} au brouillon : vérifiez, puis « Ajouter ».`);
+  // L'extension du deck s'affiche, ses cartes comptées.
+  if (match.expansionId != null && match.expansionId !== imp.expansionId) await loadExpansion(match.expansionId);
+  else if (imp.cards.length) renderList();
+}
+
+function closePastedList({ clear = false } = {}) {
+  paste.state = null;
+  paste.result.hidden = true;
+  paste.note.textContent = '';
+  if (clear) {
+    paste.text.value = '';
+    paste.box.open = false;
+  }
+}
+
+/** Ouvre l'import sur une liste déjà lue (decklist ouverte) : `entries` = [{ name, pitch, quantity }]. */
+async function importList(entries, name = null) {
+  await showImport();
+  paste.box.open = true;
+  paste.text.value = '';
+  paste.box.scrollIntoView({ block: 'start' });
+  await matchPastedList({ entries, name });
+}
+
+paste.run.addEventListener('click', () => {
+  if (!paste.text.value.trim()) {
+    paste.note.textContent = 'Collez d’abord la liste du deck.';
+    return;
+  }
+  matchPastedList({ text: paste.text.value });
+});
+paste.expansion.addEventListener('change', () => {
+  if (paste.state) matchPastedList(paste.state.source, Number(paste.expansion.value));
+});
+paste.add.addEventListener('click', addPastedList);
+paste.cancel.addEventListener('click', () => closePastedList());
+
 export {
+  importList,
   closeExpansionSheet, pickExpansion, renderDestinations as renderImportDestinations, showImport, updateImportBar,
   view as importView,
 };

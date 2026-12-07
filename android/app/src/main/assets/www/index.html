@@ -397,6 +397,34 @@
           </label>
         </div>
 
+        <details class="paste-list import-paste" id="import-paste">
+          <summary>Ajouter une liste (deck préconstruit)</summary>
+          <p class="move-note">
+            Collez la liste du deck (dans FaBrary : bouton « Copier » ; toute liste « 3x Nom (red) »
+            convient). L'app propose l'extension qui contient le plus de ses cartes, puis les ajoute
+            au brouillon ci-dessous, à vérifier avant l'ajout.
+          </p>
+          <textarea id="import-paste-text" rows="6" spellcheck="false" autocapitalize="off"
+            aria-label="Liste du deck"
+            placeholder="Hero: Ira, Scarlet Revenger&#10;&#10;Deck cards&#10;3x Bittering Thorns (red)"></textarea>
+          <div class="paste-actions">
+            <button type="button" class="primary-btn" id="import-paste-run">Rechercher les cartes</button>
+            <span class="move-note" id="import-paste-note"></span>
+          </div>
+          <div class="import-paste-result" id="import-paste-result" hidden>
+            <label class="field">
+              <span>Impressions de l'extension</span>
+              <select id="import-paste-expansion"></select>
+            </label>
+            <p class="move-note" id="import-paste-summary"></p>
+            <ul class="import-paste-issues" id="import-paste-issues"></ul>
+            <div class="paste-actions">
+              <button type="button" class="primary-btn" id="import-paste-add">Ajouter au brouillon</button>
+              <button type="button" class="link-btn" id="import-paste-cancel">Annuler</button>
+            </div>
+          </div>
+        </details>
+
         <p class="move-note" id="import-note"></p>
 
         <div id="import-body" hidden>
@@ -792,6 +820,7 @@
         <div class="action-list" id="action-list">
           <a class="action-item" id="fabrary-link" href="#" target="_blank" rel="noopener">Voir sur FaBrary ↗</a>
           <button type="button" class="action-item" id="copy-btn">Copier la decklist</button>
+          <button type="button" class="action-item" id="collect-btn" hidden>Ajouter à ma collection</button>
           <button type="button" class="action-item" id="compare-btn" hidden>Comparer à une liste</button>
           <button type="button" class="action-item" id="rename-btn" hidden>Renommer</button>
           <button type="button" class="action-item" id="untag-btn" hidden>Retirer les tags</button>

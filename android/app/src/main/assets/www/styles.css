@@ -3129,3 +3129,24 @@ body.has-importbar .toast {
   margin-left: 1px;
   color: var(--text-faint);
 }
+
+/* ---------- Import : ajouter une liste ---------- */
+
+.import-paste {
+  margin-bottom: 12px;
+}
+
+.import-paste-result {
+  margin-top: 12px;
+}
+
+.import-paste-issues {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.import-paste-issues li {
+  margin: 2px 0;
+}

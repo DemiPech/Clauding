@@ -164,6 +164,8 @@ let cardnexusReady = false;
  */
 function updateBuildButton() {
   els.buildBtn.hidden = !isListSource(state.deck?.source) || !cardnexusReady;
+  // Ajouter les cartes d'une liste (deck préconstruit) : mêmes conditions que la monter.
+  document.querySelector('#collect-btn').hidden = els.buildBtn.hidden;
 }
 
 /** Héros et nombre de cartes de chaque deck, pour la liste de la Collection. */

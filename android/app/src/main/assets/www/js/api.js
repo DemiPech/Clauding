@@ -8,7 +8,7 @@
  */
 import { fetchDeck, parseDeckId, FabraryError } from './fabrary.js';
 import { fetchFabtcgDeck, parseFabtcgUrl } from './fabtcg.js';
-import { DecklistError, fetchPastedDeck, isPastedRef } from './decklist.js';
+import { DecklistError, fetchPastedDeck, isPastedRef, parseDecklistText } from './decklist.js';
 import { CardVaultError, vaultPrintings, vaultVocabulary } from './cardvault.js';
 import { computeTracker } from './trackers.js';
 import {
@@ -33,6 +33,7 @@ import {
   expansionCards,
   addCards,
   completionAll,
+  matchDecklist,
   completionExpansion,
   isConfigured as cardnexusConfigured,
   CardnexusError,
@@ -267,6 +268,15 @@ const WRITE_ROUTES = {
       'Impossible de lire le catalogue pour le moment.',
     ),
   '/api/cardnexus/locations/create': handleCreateLocation,
+  // Une liste (texte collé, ou entrées d'une liste ouverte) rapprochée du catalogue, pour l'import.
+  '/api/cardnexus/match-list': (body, progress) =>
+    respond(async () => {
+      const parsed = typeof body.text === 'string' ? parseDecklistText(body.text) : null;
+      const entries = parsed ? parsed.entries : Array.isArray(body.entries) ? body.entries : [];
+      if (!entries.length) throw new DecklistError('Aucune carte reconnue : il faut des lignes « 3x Nom (red) ».', 422);
+      const match = await matchDecklist(entries, { expansionId: body.expansionId ?? null }, progress);
+      return { ...match, name: parsed?.name || body.name || null };
+    }, 'Impossible de rapprocher cette liste du catalogue pour le moment.'),
   // Calcul d'un suivi de collection (le suivi voyage dans le corps).
   '/api/trackers/compute': (body, progress) =>
     respond(() => computeTracker(body.tracker || {}, progress), 'Impossible de calculer ce suivi pour le moment.'),
@@ -395,6 +405,7 @@ async function route(url, init, progress) {
 
 // Ce que l'écran affiche pendant chaque appel (barre de progression en haut).
 const STATIC_LABELS = {
+  '/api/cardnexus/match-list': 'Recherche des cartes de la liste',
   '/api/trackers/compute': 'Calcul du suivi de collection',
   '/api/cardvault/vocabulary': 'Lecture des classes et types',
   '/api/cardvault/printings': 'Lecture des impressions',

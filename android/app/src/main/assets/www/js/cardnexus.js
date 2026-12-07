@@ -1752,6 +1752,114 @@ export async function listExpansions() {
   }));
 }
 
+// --- Ajouter une liste a la collection (deck preconstruit) ---------------------
+
+/**
+ * Rapproche une liste de cartes ([{ name, pitch, quantity }]) du catalogue :
+ * pour chaque carte, l'impression a ajouter a la collection.
+ *
+ * Toutes les impressions des cartes en une recherche (`nameSlugs`, 200 noms),
+ * puis l'extension qui en contient le plus est proposee : celle d'un deck
+ * preconstruit (Armory Deck, Blitz Deck…) contient presque toute sa liste.
+ * Chaque carte prend son impression dans l'extension retenue (`expansionId`,
+ * ou la proposee), sinon dans l'extension la plus recente qui l'a. Une carte
+ * introuvable sous notre slug (nom ponctue) est cherchee par son nom.
+ *
+ * Rend { expansionId, expansions: [{ id, name, code, matched }], items:
+ * [{ name, pitch, quantity, product | null, inExpansion }] }.
+ */
+export async function matchDecklist(entries, { expansionId = null } = {}, progress = silent) {
+  const wanted = entries.filter((entry) => entry?.name && Number.isInteger(entry.quantity) && entry.quantity > 0);
+  if (!wanted.length) throw new CardnexusError('Aucune carte dans cette liste.', 400);
+
+  const slugs = [...new Set(wanted.map((entry) => slugifyName(entry.name)))];
+  const products = [];
+  for (let i = 0; i < slugs.length; i += BATCH_200) {
+    const nameSlugs = slugs.slice(i, i + BATCH_200);
+    products.push(
+      ...(await searchPages((cn, page) => cn.products.search({ nameSlugs, ...CARDS_ONLY, gameFilters: FAB_ONLY, limit: PRODUCT_BATCH, ...page }))),
+    );
+    progress.report(0.5 * Math.min(1, (i + BATCH_200) / slugs.length), 'Recherche des cartes au catalogue');
+  }
+  const sameCard = (product, entry) =>
+    fabKey(cleanName(product.name), product.attributes?.pitch) === fabKey(entry.name, entry.pitch);
+  // Les noms ponctues que le slug ne trouve pas : une recherche par nom chacun.
+  const missing = wanted.filter((entry) => !products.some((product) => sameCard(product, entry)));
+  for (const entry of [...new Map(missing.map((e) => [slugifyName(e.name), e])).values()]) {
+    const res = await call((cn) => cn.products.search({ name: entry.name, ...CARDS_ONLY, gameFilters: FAB_ONLY, limit: 50 }));
+    products.push(...(res.data || []));
+  }
+  for (const product of products) productCache.set(product.id, product);
+  progress.report(0.8);
+
+  expansionsMemo ||= listExpansions().catch((err) => {
+    expansionsMemo = null;
+    throw err;
+  });
+  const expansions = new Map((await expansionsMemo).map((exp) => [exp.id, exp]));
+  const expansionOf = (product) => product.expansion?.id ?? product.expansionId ?? null;
+  const released = (product) => expansions.get(expansionOf(product))?.releaseDate || '';
+
+  const candidates = wanted.map((entry) => products.filter((product) => sameCard(product, entry)));
+  // Combien de cartes de la liste chaque extension contient.
+  const coverage = new Map();
+  candidates.forEach((list) => {
+    for (const id of new Set(list.map(expansionOf).filter((x) => x != null))) coverage.set(id, (coverage.get(id) || 0) + 1);
+  });
+  const ranked = [...coverage]
+    .map(([id, matched]) => {
+      const exp = expansions.get(id) || products.find((product) => expansionOf(product) === id)?.expansion || {};
+      return { id, name: exp.name || String(id), code: exp.code || null, releaseDate: exp.releaseDate || null, matched };
+    })
+    .sort((a, b) => b.matched - a.matched || String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')));
+  const chosen = expansionId != null && coverage.has(Number(expansionId)) ? Number(expansionId) : ranked[0]?.id ?? null;
+
+  const items = wanted.map((entry, index) => {
+    const list = candidates[index];
+    const inChosen = list.filter((product) => expansionOf(product) === chosen);
+    const pool = inChosen.length ? inChosen : list;
+    // Dans l'extension : la commune d'abord (pas une Marvel) ; ailleurs, la plus recente.
+    const byPrint = (a, b) => String(a.printNumber || '').localeCompare(String(b.printNumber || ''));
+    const product = pool
+      .slice()
+      .sort((a, b) =>
+        inChosen.length
+          ? rarityRank(a) - rarityRank(b) || byPrint(a, b)
+          : String(released(b)).localeCompare(String(released(a))) || rarityRank(a) - rarityRank(b) || byPrint(a, b),
+      )[0];
+    return {
+      name: entry.name,
+      pitch: entry.pitch ?? null,
+      quantity: entry.quantity,
+      inExpansion: Boolean(inChosen.length),
+      product: product
+        ? {
+            productId: product.id,
+            name: cleanName(product.name),
+            pitch: product.attributes?.pitch ?? null,
+            printNumber: product.printNumber || null,
+            expansion: product.expansion?.code || product.expansion?.name || null,
+            expansionName: product.expansion?.name || null,
+            finishes: product.finishes || ['Standard'],
+            rarity: cardRarity(product),
+          }
+        : null,
+    };
+  });
+  progress.report(1);
+  return { expansionId: chosen, expansions: ranked.slice(0, 8), items };
+}
+
+// Les extensions, lues une fois par session pour les rapprochements.
+let expansionsMemo = null;
+
+// La rarete la plus courante d'abord : un deck contient la version ordinaire.
+const RARITY_RANK = ['common', 'rare', 'super rare', 'majestic', 'legendary', 'fabled', 'token', 'basic', 'marvel', 'promo'];
+function rarityRank(product) {
+  const index = RARITY_RANK.indexOf(cardRarity(product));
+  return index < 0 ? RARITY_RANK.length : index;
+}
+
 /** Les cartes d'une extension, prêtes pour la page d'import. */
 export async function expansionCards(expansionId, progress = silent) {
   const id = Number(expansionId);

@@ -36,7 +36,7 @@ import {
 } from './ui/history.js';
 import { readCollectionCache } from './ui/collection-cache.js';
 import { listenForProgress } from './ui/progress-view.js';
-import { closeExpansionSheet, importView, showImport } from './ui/import-view.js';
+import { closeExpansionSheet, importList, importView, showImport } from './ui/import-view.js';
 import { listenForListHistory } from './ui/list-history.js';
 import { closeChoiceSheet, completionView, showCompletion } from './ui/completion-view.js';
 import { showTrackers, trackersBack, trackersView } from './ui/trackers-view.js';
@@ -259,6 +259,18 @@ els.copyBtn.addEventListener('click', async () => {
   } catch {
     showToast('Copie refusée par le téléphone.', { error: true });
   }
+});
+
+// Les cartes de la liste ouverte, vers l'import : un deck préconstruit à ajouter à la collection.
+document.querySelector('#collect-btn').addEventListener('click', () => {
+  const deck = state.deck;
+  if (!deck) return;
+  const entry = (card, quantity = card.quantity) => ({ name: card.name, pitch: card.pitch ?? null, quantity });
+  const entries = [
+    ...(deck.hero ? [entry(deck.hero, 1)] : []),
+    ...[...deck.weapons, ...deck.equipment, ...deck.deck, ...(deck.sideboard || [])].map((card) => entry(card)),
+  ];
+  importList(entries, deck.name);
 });
 
 els.moreBtn.addEventListener('click', openActions);

@@ -52,6 +52,7 @@ function renderPlaceHeader(deck) {
   els.copyBtn.hidden = true;
   els.compareBtn.hidden = true;
   els.buildBtn.hidden = true;
+  document.querySelector('#collect-btn').hidden = true;
 
   els.stats.replaceChildren(
     statItem(total > 1 ? 'cartes' : 'carte', total),

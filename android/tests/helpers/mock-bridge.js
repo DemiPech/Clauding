@@ -260,6 +260,11 @@
         const wanted = body.nameSlugs.map((slug) => slug.toLowerCase());
         return paged(products.filter((p) => p.nameSlug && wanted.includes(p.nameSlug.toLowerCase())), body);
       }
+      // name : recherche plein texte (l'app garde les noms exacts).
+      if (body.name) {
+        window.__nameSearches = (window.__nameSearches || 0) + 1;
+        return paged(products.filter((p) => p.name.toLowerCase().includes(body.name.toLowerCase())), body);
+      }
       return { data: products.filter((p) => body.productIds.includes(p.id)) };
     }
     if (path === '/inventory/search') {
