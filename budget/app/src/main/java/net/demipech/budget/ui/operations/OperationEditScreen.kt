@@ -339,6 +339,15 @@ fun OperationEditScreen(
                     optionLabel = { "${it.icon} ${it.name}" },
                     onSelect = { vm.toAccountId = it.id },
                 )
+                accountList.find { it.id == vm.accountId }?.let { source ->
+                    accountList.find { it.id == source.fallbackAccountId && it.id != vm.toAccountId }?.let { backup ->
+                        Text(
+                            "Si le solde de ${source.name} ne suffit pas, le manque sera viré depuis ${backup.name}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (accountList.size < 2) {
                     Text(
                         "Il faut au moins deux comptes pour faire un virement.",

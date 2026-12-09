@@ -171,17 +171,26 @@ class BudgetRepository(private val db: BudgetDatabase) {
      */
     private suspend fun cover(op: Operation, accountsById: Map<Long, Account>? = null) {
         operations.deleteCoverOf(op.id)
-        if (op.kind != Kind.EXPENSE || op.transferId != null || op.debitDate != op.date) return
+        // Une dépense, ou la sortie d'un virement (pas son entrée, ni un complément lui-même).
+        if (op.kind != Kind.EXPENSE || op.coverFor != null || op.debitDate != op.date) return
+        val transferId = op.transferId
+        if (transferId != null && transferId != op.id) return
         val account = accountsById?.get(op.accountId) ?: accounts.get(op.accountId) ?: return
         val backup = account.fallbackAccountId?.takeIf { it != op.accountId } ?: return
         val exists = accountsById?.containsKey(backup) ?: (accounts.get(backup) != null)
         if (!exists) return
+        if (transferId != null) {
+            // Un virement vers le compte de secours lui-même ne se complète pas depuis lui.
+            val target = operations.getTransfer(transferId).find { it.kind == Kind.INCOME }?.accountId
+            if (target == backup) return
+        }
         val balanceWithout = accounts.balanceAt(op.accountId, op.date) + op.amountCents
         val missing = Fallback.shortfall(balanceWithout, op.amountCents)
         if (missing > 0) {
             writeTransfer(
                 emptyList(), backup, op.accountId, missing, op.date,
-                "Complément automatique · " + op.note.ifBlank { "dépense" }, scheduledId = null, coverFor = op.id,
+                "Complément automatique · " + op.note.ifBlank { if (transferId != null) "virement" else "dépense" },
+                scheduledId = null, coverFor = op.id,
             )
         }
     }
@@ -236,13 +245,26 @@ class BudgetRepository(private val db: BudgetDatabase) {
         note: String,
     ): Long = db.withTransaction {
         val legs = transferId?.let { operations.getTransfer(it) }.orEmpty()
-        writeTransfer(legs, fromAccountId, toAccountId, amountCents, date, note, scheduledId = legs.firstOrNull()?.scheduledId)
+        val id = writeTransfer(legs, fromAccountId, toAccountId, amountCents, date, note, scheduledId = legs.firstOrNull()?.scheduledId)
+        coverTransfer(id)
+        id
+    }
+
+    /** Compte de secours pour la sortie d'un virement (dont l'id est le transferId). */
+    private suspend fun coverTransfer(transferId: Long, accountsById: Map<Long, Account>? = null) {
+        operations.getTransfer(transferId).find { it.kind == Kind.EXPENSE }?.let { cover(it, accountsById) }
     }
 
     /** [undoable] = false quand le virement est remplacé (changement de type), pas supprimé. */
     suspend fun deleteTransfer(transferId: Long, undoable: Boolean = true) {
-        if (undoable) undoable("Virement supprimé") { operations.deleteTransfer(transferId) }
-        else operations.deleteTransfer(transferId)
+        // La sortie d'un virement a pour id le transferId : son complément part avec lui.
+        val remove: suspend () -> Unit = {
+            db.withTransaction {
+                operations.deleteCoverOf(transferId)
+                operations.deleteTransfer(transferId)
+            }
+        }
+        if (undoable) undoable("Virement supprimé") { remove() } else remove()
     }
 
     /** Écrit les deux côtés d'un virement (à appeler dans une transaction). */
@@ -356,7 +378,8 @@ class BudgetRepository(private val db: BudgetDatabase) {
                 if (target != null) {
                     // Virement planifié : les deux côtés, si le compte cible existe encore.
                     if (target in accountsById) {
-                        writeTransfer(emptyList(), item.accountId, target, item.amountCents, date, item.note, item.id)
+                        val id = writeTransfer(emptyList(), item.accountId, target, item.amountCents, date, item.note, item.id)
+                        coverTransfer(id, accountsById)
                     }
                     continue
                 }

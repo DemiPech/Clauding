@@ -272,6 +272,15 @@ fun ScheduledEditScreen(id: Long?, onDone: () -> Unit) {
                     optionLabel = { "${it.icon} ${it.name}" },
                     onSelect = { vm.toAccountId = it.id },
                 )
+                accountList.find { it.id == vm.accountId }?.let { source ->
+                    accountList.find { it.id == source.fallbackAccountId && it.id != vm.toAccountId }?.let { backup ->
+                        Text(
+                            "Si le solde de ${source.name} ne suffit pas, le manque sera viré depuis ${backup.name}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             } else {
                 CategorySelector(categories, vm.kind, vm.categoryId, { vm.categoryId = it })
                 accountList.find { it.id == vm.accountId }?.takeIf { it.deferredDebit && vm.kind == Kind.EXPENSE }?.let { account ->

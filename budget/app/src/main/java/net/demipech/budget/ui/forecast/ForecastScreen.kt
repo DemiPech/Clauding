@@ -130,7 +130,11 @@ fun ForecastScreen(onBack: () -> Unit) {
                 val target = s.toAccountId
                 when {
                     target != null -> listOf(
-                        PlannedMove(u.date, s.accountId, -s.amountCents),
+                        // Couvert par le compte de secours, sauf un virement vers ce compte lui-même.
+                        PlannedMove(
+                            u.date, s.accountId, -s.amountCents,
+                            coverable = list.find { it.account.id == s.accountId }?.account?.fallbackAccountId != target,
+                        ),
                         PlannedMove(u.date, target, s.amountCents),
                     )
                     s.kind == Kind.INCOME -> listOf(PlannedMove(u.date, s.accountId, s.amountCents))

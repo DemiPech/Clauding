@@ -199,11 +199,12 @@ interface OperationDao {
     @Query("SELECT COUNT(*) FROM operations WHERE coverFor = :operationId")
     suspend fun getCoverCount(operationId: Long): Int
 
-    /** Dépenses d'un compte à partir d'une date, dans l'ordre (rattrapage des compléments). */
+    /** Dépenses et sorties de virement d'un compte à partir d'une date, dans l'ordre (rattrapage). */
     @Query(
         """
         SELECT * FROM operations
-        WHERE accountId = :accountId AND date >= :from AND kind = 'EXPENSE' AND transferId IS NULL
+        WHERE accountId = :accountId AND date >= :from AND kind = 'EXPENSE' AND coverFor IS NULL
+            AND (transferId IS NULL OR transferId = id)
         ORDER BY date, id
         """
     )

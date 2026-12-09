@@ -141,7 +141,7 @@ Quatre onglets :
   suivantes et au solde prévisionnel. Modifier l'opération depuis son formulaire la confirme
   aussi.
 - **Compte de secours** (réglage du compte) : « Si le solde ne suffit pas pour une dépense,
-  compléter depuis » un autre compte. Pour chaque dépense du compte, **saisie ou planifiée**,
+  compléter depuis » un autre compte. Pour chaque dépense du compte, **saisie ou planifiée**, et chaque virement sortant,
   l'app regarde le solde à la date de la dépense (sans elle) : s'il ne suffit pas, la dépense
   est enregistrée en entier et le manque arrive par un virement automatique « Complément
   automatique · … » depuis le compte de secours (paiement de 20 € avec 15 € de solde : 15 € pris
@@ -150,8 +150,10 @@ Quatre onglets :
     supprime.
   - « Compléter les dépenses existantes » (réglage du compte) rattrape les dépenses saisies
     avant d'activer le secours, depuis la date choisie, dans l'ordre des dates.
+  - Les **virements** depuis le compte sont couverts de la même façon (ponctuels ou planifiés),
+    sauf un virement vers le compte de secours lui-même (il se renverrait l'argent).
   - Le solde prévisionnel simule ces compléments. Non appliqué aux dépenses en débit différé
-    (débitées plus tard) ni aux virements.
+    (débitées plus tard).
 - **Carte à débit différé** (réglage du compte, crayon sur la page du compte) : jour d'arrêté
   des dépenses (ex. le 20, 31 = fin de mois) et jour de débit (dernier jour du mois, dernier
   jour ouvré, ou un jour fixe). Arrêté le 20, débit le dernier jour : une dépense du 13/11 est

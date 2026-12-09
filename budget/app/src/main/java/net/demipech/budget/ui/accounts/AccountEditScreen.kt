@@ -183,7 +183,7 @@ fun AccountEditScreen(id: Long?, onDone: () -> Unit, onDeleted: () -> Unit) {
             if (others.isNotEmpty()) {
                 Text("Compte de secours", style = MaterialTheme.typography.titleSmall)
                 Selector(
-                    label = "Si le solde ne suffit pas pour une dépense",
+                    label = "Si le solde ne suffit pas (dépense ou virement)",
                     options = listOf<Account?>(null) + others,
                     selected = others.find { it.id == vm.fallbackAccountId },
                     optionLabel = { it?.let { a -> "Compléter depuis ${a.icon} ${a.name}" } ?: "Ne rien faire (le solde peut devenir négatif)" },
@@ -192,7 +192,7 @@ fun AccountEditScreen(id: Long?, onDone: () -> Unit, onDeleted: () -> Unit) {
                 )
                 others.find { it.id == vm.fallbackAccountId }?.let { backup ->
                     Text(
-                        "Pour chaque dépense (saisie ou planifiée), le manque est viré automatiquement depuis " +
+                        "Pour chaque dépense ou virement sortant (saisi ou planifié), le manque est viré automatiquement depuis " +
                             "${backup.name}. Exemple : paiement de 20 € avec 15 € sur ce compte → 15 € pris ici, " +
                             "5 € virés depuis ${backup.name}. Avec un solde à zéro, tout vient de ${backup.name}.",
                         style = MaterialTheme.typography.bodySmall,
