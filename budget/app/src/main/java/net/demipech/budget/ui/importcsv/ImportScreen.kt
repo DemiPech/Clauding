@@ -117,7 +117,9 @@ class ImportViewModel(private val repo: BudgetRepository, presetAccountId: Long?
         fileName = name
         format = result.format
         skipped = result.skipped
-        error = result.error ?: if (result.format != null && result.rows.isEmpty()) "Aucune opération lisible dans ce fichier." else null
+        error = result.error ?: if (result.format != null && result.rows.isEmpty()) {
+            "Aucune opération à importer dans ce fichier (${result.skipped} ligne(s) ignorée(s))."
+        } else null
         parsed = result.rows
         lines.clear()
         rebuild()
@@ -130,7 +132,8 @@ class ImportViewModel(private val repo: BudgetRepository, presetAccountId: Long?
         val previous = lines.toList()
         viewModelScope.launch {
             busy = true
-            val duplicates = Duplicates.find(parsed, repo.accountOperations(account))
+            val (own, others) = repo.allOperations().partition { it.accountId == account }
+            val duplicates = Duplicates.find(parsed, own, others)
             val hints = repo.categoryHints()
             val byId = categories.value.associateBy { it.id }
             lines.clear()
@@ -294,7 +297,10 @@ fun ImportScreen(presetAccountId: Long?, onBack: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
             itemsIndexed(vm.lines, key = { i, _ -> "line-$i" }) { _, line ->
-                LineRow(line, categories) { editing = line }
+                // Doublon trouvé sur un autre compte (achat PayPal payé par carte) : on dit lequel.
+                val otherAccount = line.duplicate?.takeIf { it.accountId != vm.accountId }
+                    ?.let { dup -> accountList.find { it.id == dup.accountId }?.name }
+                LineRow(line, categories, otherAccount) { editing = line }
             }
         }
     }
@@ -314,7 +320,7 @@ fun ImportScreen(presetAccountId: Long?, onBack: () -> Unit) {
 }
 
 @Composable
-private fun LineRow(line: ImportLine, categories: List<Category>, onPickCategory: () -> Unit) {
+private fun LineRow(line: ImportLine, categories: List<Category>, otherAccount: String?, onPickCategory: () -> Unit) {
     val category = categories.find { it.id == line.categoryId }
     Column(
         Modifier
@@ -368,7 +374,7 @@ private fun LineRow(line: ImportLine, categories: List<Category>, onPickCategory
             line.duplicate?.let { dup ->
                 Text(
                     "⚠ Doublon possible : « ${dup.note.ifBlank { "sans libellé" }} » du ${dup.date.format(DayFormat)} " +
-                        "(${Money.format(dup.amountCents)}), déjà enregistré.",
+                        "(${Money.format(dup.amountCents)}), déjà enregistré" + (otherAccount?.let { " sur $it" } ?: "") + ".",
                     style = MaterialTheme.typography.bodySmall,
                     color = WarningColor,
                 )

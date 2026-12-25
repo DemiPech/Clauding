@@ -122,8 +122,11 @@ Quatre onglets :
   fichier. Formats reconnus d'après l'en-tête :
   - Boursorama : « Date Opération », « Libellé Suggéré » et le premier « Solde » (le montant) ;
   - Fortuneo : « Date », « Libellé », « Montant (EUR) » (le type est ignoré) ;
-  - PayPal : « Date », « Nom » (à défaut le type), « Net » ; les lignes « Virement bancaire sur le
-    compte PayPal » sont ignorées ;
+  - PayPal : « Date », « Nom » (à défaut le type), « Net ». Les lignes de financement sont
+    ignorées, selon leur type : « Virement bancaire sur le compte PayPal » ; « Approvisionnement
+    de paiement par Crédit des acheteurs PayPal », avec l'achat qui la précède (paiement en
+    plusieurs fois) ; « Dépôt sur carte standard », dont l'achat qui la précède est gardé mais
+    comparé aux opérations de **tous** les comptes (il peut être déjà saisi sur celui de la carte) ;
   - générique : une colonne de date, un libellé (libellé, description, nom…) et un montant, ou
     deux colonnes débit / crédit. Séparateur « ; », « , » ou tabulation, UTF-8 ou Windows-1252.
 

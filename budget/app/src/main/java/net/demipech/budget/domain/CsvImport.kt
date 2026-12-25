@@ -7,8 +7,17 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
-/** Une ligne de relevé lue dans un CSV ; [amountCents] est signé (négatif = dépense). */
-data class ImportRow(val date: LocalDate, val label: String, val amountCents: Long) {
+/**
+ * Une ligne de relevé lue dans un CSV ; [amountCents] est signé (négatif = dépense).
+ * [checkAllAccounts] : achat payé par carte via PayPal, peut-être déjà enregistré sur le
+ * compte de la carte ; ses doublons se cherchent sur tous les comptes.
+ */
+data class ImportRow(
+    val date: LocalDate,
+    val label: String,
+    val amountCents: Long,
+    val checkAllAccounts: Boolean = false,
+) {
     val kind: Kind get() = if (amountCents < 0) Kind.EXPENSE else Kind.INCOME
     val absCents: Long get() = abs(amountCents)
 }
@@ -37,8 +46,36 @@ object CsvImport {
         val credit: Int? = null,
         /** Libellé de secours quand [label] est vide (ex. le type d'opération PayPal). */
         val labelFallback: Int? = null,
-        val skip: (List<String>) -> Boolean = { false },
+        /** Lignes à écarter ou à comparer à tous les comptes, d'après l'ensemble du fichier. */
+        val rules: (List<List<String>>) -> Rules = { Rules() },
     )
+
+    /** Index (hors en-tête) des lignes exclues et de celles à comparer à tous les comptes. */
+    private class Rules(val excluded: Set<Int> = emptySet(), val allAccounts: Set<Int> = emptySet())
+
+    private const val PAYPAL_BANK = "virement bancaire sur le compte paypal"
+    private const val PAYPAL_CREDIT = "approvisionnement de paiement par credit des acheteurs paypal"
+    private const val PAYPAL_CARD = "depot sur carte standard"
+
+    /**
+     * PayPal écrit après un achat la ligne qui le finance. Elle n'est jamais importée, et
+     * elle renseigne sur l'achat qui la précède : financé par le crédit PayPal, c'est un
+     * paiement en plusieurs fois (exclu lui aussi) ; financé par carte, il peut déjà être
+     * enregistré sur un autre compte.
+     */
+    private fun paypalRules(records: List<List<String>>, type: Int): Rules {
+        val types = records.map { Analytics.normalize(it.getOrNull(type).orEmpty()) }
+        val funding = setOf(PAYPAL_BANK, PAYPAL_CREDIT, PAYPAL_CARD)
+        val excluded = types.indices.filter { types[it] in funding }.toMutableSet()
+        val allAccounts = mutableSetOf<Int>()
+        types.forEachIndexed { i, t ->
+            if (t != PAYPAL_CREDIT && t != PAYPAL_CARD) return@forEachIndexed
+            // L'achat : la première ligne au-dessus qui n'est pas elle-même un financement.
+            val purchase = (i - 1 downTo 0).firstOrNull { types[it] !in funding } ?: return@forEachIndexed
+            if (t == PAYPAL_CREDIT) excluded += purchase else allAccounts += purchase
+        }
+        return Rules(excluded, allAccounts)
+    }
 
     fun parse(text: String): ImportResult {
         val clean = text.removePrefix("\uFEFF")
@@ -53,16 +90,17 @@ object CsvImport {
                 "(ou des colonnes débit / crédit).",
         )
         var skipped = 0
-        val rows = records.drop(1).mapNotNull { r ->
-            val row = read(r, columns)
+        val body = records.drop(1)
+        val rules = columns.rules(body)
+        val rows = body.mapIndexedNotNull { i, r ->
+            val row = if (i in rules.excluded) null else read(r, columns)
             if (row == null) skipped++
-            row
+            row?.copy(checkAllAccounts = i in rules.allAccounts)
         }
         return ImportResult(columns.name, rows, skipped)
     }
 
     private fun read(r: List<String>, c: Columns): ImportRow? {
-        if (c.skip(r)) return null
         val date = parseDate(r.getOrNull(c.date)) ?: return null
         val cents = when {
             c.amount != null -> parseAmount(r.getOrNull(c.amount))
@@ -87,14 +125,12 @@ object CsvImport {
         if (idx("date operation") != null && idx("libelle suggere") != null && idx("solde") != null) {
             return Columns("Boursorama", idx("date operation")!!, idx("libelle suggere")!!, amount = idx("solde"))
         }
-        // PayPal : « Date », « Nom », « Net » ; les approvisionnements depuis la banque sont ignorés.
+        // PayPal : « Date », « Nom », « Net » ; les lignes de financement suivent paypalRules.
         if (idx("fuseau horaire") != null && idx("nom") != null && idx("net") != null && idx("date") != null) {
             val type = idx("type")
             return Columns(
                 "PayPal", idx("date")!!, idx("nom")!!, amount = idx("net"), labelFallback = type,
-                skip = { r ->
-                    type != null && Analytics.normalize(r.getOrNull(type).orEmpty()) == "virement bancaire sur le compte paypal"
-                },
+                rules = { records -> if (type != null) paypalRules(records, type) else Rules() },
             )
         }
         // Fortuneo : « Date », « Libellé », « Montant (EUR) » (le type est ignoré).
@@ -203,14 +239,18 @@ object Duplicates {
      * Pour chaque ligne importée (par index), l'opération existante du compte qui lui
      * correspond probablement : même sens, même montant, dates à [TOLERANCE_DAYS] jours
      * près. Une opération existante ne sert qu'une fois, la plus proche en date.
+     * [others] : opérations des autres comptes, regardées seulement pour les lignes
+     * [ImportRow.checkAllAccounts] ; à date égale, le compte choisi passe d'abord.
      */
-    fun find(rows: List<ImportRow>, existing: List<Operation>): Map<Int, Operation> {
+    fun find(rows: List<ImportRow>, existing: List<Operation>, others: List<Operation> = emptyList()): Map<Int, Operation> {
+        val own = existing.map { it.id }.toSet()
         // Toutes les paires possibles, associées des plus proches en date aux plus éloignées.
         val pairs = rows.withIndex().flatMap { (index, row) ->
-            existing.filter { it.kind == row.kind && it.amountCents == row.absCents }
+            (if (row.checkAllAccounts) existing + others else existing)
+                .filter { it.kind == row.kind && it.amountCents == row.absCents }
                 .map { op -> Triple(index, op, abs(ChronoUnit.DAYS.between(op.date, row.date))) }
                 .filter { it.third <= TOLERANCE_DAYS }
-        }.sortedWith(compareBy({ it.third }, { it.first }))
+        }.sortedWith(compareBy({ it.third }, { it.second.id !in own }, { it.first }))
         val usedOps = mutableSetOf<Long>()
         val matches = mutableMapOf<Int, Operation>()
         for ((index, op, _) in pairs) {

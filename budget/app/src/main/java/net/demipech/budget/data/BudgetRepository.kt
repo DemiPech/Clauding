@@ -81,7 +81,7 @@ class BudgetRepository(private val db: BudgetDatabase) {
         else operations.findByNotePrefix(prefix.trim()).distinctBy { it.note.lowercase() }.take(limit)
 
     // Import de relevés
-    suspend fun accountOperations(accountId: Long): List<Operation> = operations.getByAccount(accountId)
+    suspend fun allOperations(): List<Operation> = operations.getAll()
 
     /** Dernière catégorie utilisée pour chaque libellé (en minuscules), pour pré-remplir l'import. */
     suspend fun categoryHints(): Map<String, Long> =
