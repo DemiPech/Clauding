@@ -44,6 +44,7 @@ import net.demipech.budget.ui.categories.CategoriesScreen
 import net.demipech.budget.ui.budgets.BudgetsScreen
 import net.demipech.budget.ui.forecast.ForecastScreen
 import net.demipech.budget.ui.home.HomeScreen
+import net.demipech.budget.ui.importcsv.ImportScreen
 import net.demipech.budget.ui.search.SearchScreen
 import net.demipech.budget.ui.installments.InstallmentEditScreen
 import net.demipech.budget.ui.installments.InstallmentPreset
@@ -170,9 +171,11 @@ fun BudgetNavHost(nav: NavHostController = rememberNavController()) {
             composable(Routes.STATS) { StatsScreen(onBudgets = { nav.navigate(Routes.BUDGETS) }) }
             composable(Routes.BUDGETS) { BudgetsScreen(onBack = back) }
             composable(Routes.FORECAST) { ForecastScreen(onBack = back) }
+            composable(Routes.IMPORT) { ImportScreen(presetAccountId = null, onBack = back) }
             composable(Routes.SEARCH) { SearchScreen(onBack = back, onEditOperation = editOperation) }
             composable(Routes.MORE) {
                 MoreScreen(
+                    onImport = { nav.navigate(Routes.IMPORT) },
                     onBudgets = { nav.navigate(Routes.BUDGETS) },
                     onForecast = { nav.navigate(Routes.FORECAST) },
                     onScheduled = { nav.navigate(Routes.SCHEDULED) },

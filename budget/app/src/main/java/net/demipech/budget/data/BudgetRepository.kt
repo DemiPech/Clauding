@@ -80,6 +80,39 @@ class BudgetRepository(private val db: BudgetDatabase) {
         if (prefix.isBlank()) emptyList()
         else operations.findByNotePrefix(prefix.trim()).distinctBy { it.note.lowercase() }.take(limit)
 
+    // Import de relevés
+    suspend fun accountOperations(accountId: Long): List<Operation> = operations.getByAccount(accountId)
+
+    /** Dernière catégorie utilisée pour chaque libellé (en minuscules), pour pré-remplir l'import. */
+    suspend fun categoryHints(): Map<String, Long> =
+        operations.getAll()
+            .filter { it.transferId == null && it.categoryId != null && it.note.isNotBlank() }
+            .sortedWith(compareBy({ it.date }, { it.id }))
+            .associate { it.note.trim().lowercase() to it.categoryId!! }
+
+    /**
+     * Enregistre les opérations importées sur [account], dans l'ordre des dates, avec ses
+     * règles (débit différé, compte de secours). Annulable. Renvoie le nombre importé.
+     */
+    suspend fun importOperations(account: Account, items: List<Operation>): Int {
+        if (items.isEmpty()) return 0
+        val n = items.size
+        undoable("$n opération" + (if (n > 1) "s importées" else " importée")) {
+            db.withTransaction {
+                items.sortedBy { it.date }.forEach { item ->
+                    save(
+                        item.copy(
+                            id = 0,
+                            accountId = account.id,
+                            deferred = account.deferredDebit && item.kind == Kind.EXPENSE,
+                        )
+                    )
+                }
+            }
+        }
+        return n
+    }
+
     // Pointage
     fun unreconciled(accountId: Long): Flow<List<OperationDetails>> = operations.observeUnreconciled(accountId)
 

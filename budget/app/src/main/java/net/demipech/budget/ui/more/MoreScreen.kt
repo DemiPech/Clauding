@@ -42,6 +42,7 @@ import java.time.LocalDateTime
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoreScreen(
+    onImport: () -> Unit,
     onBudgets: () -> Unit,
     onForecast: () -> Unit,
     onScheduled: () -> Unit,
@@ -109,6 +110,7 @@ fun MoreScreen(
                 )
             }
             SectionCard(title = "Données") {
+                Entry("📥", "Importer un relevé (CSV)", "Boursorama, Fortuneo, PayPal ou autre ; doublons repérés", onImport)
                 Entry(
                     "💾",
                     "Sauvegarder",

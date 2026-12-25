@@ -19,6 +19,7 @@ object Routes {
     const val BUDGETS = "budgets"
     const val FORECAST = "forecast"
     const val SEARCH = "search"
+    const val IMPORT = "import"
     const val CATEGORIES = "categories"
 
     const val ACCOUNT = "account/{id}"
