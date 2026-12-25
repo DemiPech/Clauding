@@ -17,7 +17,8 @@ concurrency:
 jobs:
   # Les tests passent d'abord : si l'un echoue, l'APK n'est pas publie.
   tests:
-    runs-on: ubuntu-latest
+    # Version fixe : Playwright 1.56 ne connait pas Ubuntu 26.04 (ubuntu-latest).
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: groove/tests
