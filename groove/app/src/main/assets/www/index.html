@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Grooves</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main id="editor">
+      <header class="bar">
+        <button id="library-btn" class="icon-btn" aria-label="Mes grooves"></button>
+        <button id="title-btn" class="title">
+          <span id="title"></span>
+          <span id="subtitle"></span>
+        </button>
+        <button id="undo-btn" class="icon-btn" aria-label="Annuler"></button>
+        <button id="redo-btn" class="icon-btn" aria-label="Rétablir"></button>
+        <button id="save-btn" class="icon-btn" aria-label="Enregistrer"></button>
+        <button id="more-btn" class="icon-btn" aria-label="Plus d'actions"></button>
+      </header>
+
+      <section id="score" aria-label="Partition"></section>
+
+      <section id="work">
+        <div class="chips" id="setup">
+          <button id="signature-btn" class="chip"></button>
+          <button id="division-btn" class="chip"></button>
+          <button id="lanes-btn" class="chip">Pistes</button>
+        </div>
+        <div id="measures" role="tablist" aria-label="Mesures"></div>
+        <div id="grid"></div>
+      </section>
+
+      <div id="brushes" role="toolbar" aria-label="Type de frappe"></div>
+
+      <footer id="transport">
+        <button id="metronome-btn" class="icon-btn" aria-label="Métronome" aria-pressed="false"></button>
+        <div class="tempo">
+          <button id="tempo-down" class="icon-btn" aria-label="Moins vite"></button>
+          <button id="tempo-btn"><strong id="tempo"></strong><span>BPM</span></button>
+          <button id="tempo-up" class="icon-btn" aria-label="Plus vite"></button>
+        </div>
+        <button id="play-btn" aria-label="Lire"></button>
+        <button id="loop-btn" class="icon-btn" aria-label="Répéter la mesure affichée" aria-pressed="false"></button>
+        <button id="practice-btn" class="icon-btn" aria-label="Exercice"></button>
+      </footer>
+    </main>
+
+    <main id="library" hidden>
+      <header class="bar">
+        <button id="library-back" class="icon-btn" aria-label="Retour"></button>
+        <h1>Mes grooves</h1>
+        <button id="library-more" class="icon-btn" aria-label="Importer, sauvegarder"></button>
+      </header>
+      <div class="tabs" role="tablist">
+        <button id="tab-mine" role="tab" aria-selected="true">Enregistrés</button>
+        <button id="tab-presets" role="tab" aria-selected="false">Modèles</button>
+      </div>
+      <div class="filters">
+        <input id="search" type="search" placeholder="Chercher un titre, un tag…" autocomplete="off" />
+        <select id="sort" aria-label="Trier">
+          <option value="recent">Récents</option>
+          <option value="title">Titre</option>
+          <option value="tempo">Tempo</option>
+        </select>
+      </div>
+      <div id="tags" class="chips"></div>
+      <div id="list"></div>
+      <button id="new-btn">Nouveau groove</button>
+    </main>
+
+    <div id="count" hidden></div>
+    <div id="sheet" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <div id="print"></div>
+    <script type="module" src="js/ui/app.js"></script>
+  </body>
+</html>

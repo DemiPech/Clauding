@@ -1,0 +1,172 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const js = '../../app/src/main/assets/www/js';
+const M = await import(`${js}/model.js`);
+const { parseGrooveUrl, grooveToUrl } = await import(`${js}/gs-url.js`);
+const { rhythm, engrave } = await import(`${js}/notation.js`);
+const { tickStretch, clickAt } = await import(`${js}/timing.js`);
+const { grooveToMidi } = await import(`${js}/midi.js`);
+const { PRESETS, fromPreset, starter } = await import(`${js}/presets.js`);
+const { SOUND_NAMES, VOICES, synthesize } = await import(`${js}/sounds.js`);
+
+const make = (fields, ...measures) => {
+  const g = M.newGroove(fields);
+  g.measures = measures.map((m) => ({ ...M.blankMeasure(g), ...m }));
+  return g;
+};
+const values = (g) => rhythm(g, g.measures[0]).map((group) => group.items.map((i) => (i.rest ? -i.value : i.value)));
+
+test('lit un lien Groove Scribe', () => {
+  const g = parseGrooveUrl(
+    'Regarde : https://www.mikeslessons.com/groove/?TimeSig=4/4&Div=16&Title=Mon%20Groove&Author=Jo&Tempo=95&Swing=20&Measures=2&H=|x-x-x-x-x-x-x-x-|xXo+rbcsmnN-----|&S=|----O--g----O---|fdbx------------|&K=|o-------o-o-----|xX--------------|&T1=|----------------|--------------o-|',
+  );
+  assert.equal(g.title, 'Mon Groove');
+  assert.deepEqual([g.author, g.tempo, g.swing, g.measures.length], ['Jo', 95, 20, 2]);
+  assert.equal(g.measures[1].hh, 'xXo+rbcsmnN-----');
+  assert.equal(g.measures[0].s, '----O--g----O---');
+  assert.equal(g.measures[1].k, 'xX--------------');
+  assert.deepEqual(g.lanes, ['t1']);
+});
+
+test('lit les barres encodees et remet a l’echelle une ligne plus fine', () => {
+  const g = parseGrooveUrl('?TimeSig=4/4&Div=8&H=%7Cx-x-x-x-x-x-x-x-%7C&S=|--o---o-|&K=|o-o-|');
+  assert.equal(g.measures[0].hh, 'xxxxxxxx');
+  assert.equal(g.measures[0].k, 'o---o---');
+});
+
+test('refuse un texte sans groove, survit a un lien abime', () => {
+  for (const bad of ['', null, 'bonjour', 'https://exemple.fr/?a=b']) assert.equal(parseGrooveUrl(bad), null);
+  const g = parseGrooveUrl('?TimeSig=99/3&Div=7&Tempo=abc&Measures=-4&Title=%E0%A4%A&H=|zz??|');
+  assert.ok(M.normalize(g));
+});
+
+test('ecrit puis relit chaque modele sans perte', () => {
+  for (const p of PRESETS) {
+    const g = fromPreset(p);
+    const back = parseGrooveUrl(grooveToUrl(g));
+    for (const key of ['title', 'tempo', 'swing', 'beats', 'unit', 'div', 'lanes', 'measures']) assert.deepEqual(back[key], g[key], `${p.title} : ${key}`);
+  }
+});
+
+test('chaque modele est bien forme et se dessine', () => {
+  for (const g of [...PRESETS.map(fromPreset), starter()]) {
+    const { created, updated, ...clean } = M.normalize(g);
+    assert.deepEqual(clean.measures, g.measures, g.title);
+    assert.doesNotMatch(engrave(g, { width: 400, title: true }).svg, /NaN|undefined/);
+  }
+});
+
+test('les temps couvrent toute la mesure, pour toutes les signatures', () => {
+  for (const unit of [2, 4, 8, 16]) {
+    for (let beats = 1; beats <= 15; beats++) {
+      let at = 0;
+      for (const [start, length] of M.beatGroups(beats, unit)) {
+        assert.equal(start, at);
+        at += length;
+      }
+      assert.equal(at, M.measureTicks({ beats, unit }), `${beats}/${unit}`);
+      for (const [div] of M.DIVISIONS) {
+        if (!M.divisionFits(div, beats, unit)) continue;
+        const g = M.newGroove({ beats, unit, div });
+        g.measures[0].k = `o${M.blankLine(g).slice(1)}`;
+        assert.doesNotMatch(engrave(g, { width: 400 }).svg, /NaN|undefined/);
+      }
+    }
+  }
+  assert.deepEqual(M.beatGroups(7, 8), [[0, 24], [24, 24], [48, 36]]);
+});
+
+test('les figures remplissent exactement chaque temps', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [div] of M.DIVISIONS) {
+    for (const [beats, unit] of [[4, 4], [6, 8], [7, 8], [5, 16]]) {
+      if (!M.divisionFits(div, beats, unit)) continue;
+      for (let n = 0; n < 60; n++) {
+        const g = M.newGroove({ beats, unit, div });
+        // Le decoupage mixte ne melange pas binaire et ternaire dans un meme temps.
+        const keep = div === 48 ? (i) => i % (n % 2 ? 3 : 2) === 0 : () => true;
+        g.measures[0].hh = [...M.blankLine(g)].map((_, i) => (keep(i) && random() < 0.4 ? 'x' : '-')).join('');
+        for (const group of rhythm(g, g.measures[0])) {
+          if (group.items[0].value === 'measure') continue;
+          const written = group.items.reduce((sum, i) => sum + i.value, 0);
+          assert.equal(written, group.length * (group.tuplet ? 1.5 : 1), `${div} ${beats}/${unit} ${g.measures[0].hh}`);
+        }
+      }
+    }
+  }
+});
+
+test('ecrit les bonnes figures', () => {
+  assert.deepEqual(values(make({}, { hh: 'x--xx-----------' })), [[18, 6], [24], [-48]]);
+  assert.deepEqual(values(make({}, { hh: '--x-------------' })), [[-12, 12], [-24], [-48]]);
+  assert.deepEqual(values(make({ div: 12 }, { hh: 'x-xxxxx-----' })), [[24, 12], [12, 12, 12], [24], [-24]]);
+  const [silent] = rhythm(M.newGroove(), M.newGroove().measures[0]);
+  assert.equal(silent.items[0].value, 'measure');
+});
+
+test('changer de decoupage garde les temps, dans les deux sens', () => {
+  const g = make({}, { hh: 'x-x-x-x-x-x-x-x-', s: '----O-------O---' });
+  M.changeDivision(g, 32);
+  assert.equal(g.measures[0].s.indexOf('O'), 8);
+  M.changeDivision(g, 16);
+  assert.equal(g.measures[0].hh, 'x-x-x-x-x-x-x-x-');
+  M.changeDivision(g, 12);
+  assert.equal(g.measures[0].s, '---O-----O--');
+  assert.equal(g.measures[0].hh.replace(/-/g, '').length, 8);
+});
+
+test('changer de signature rend toujours un groove valide', () => {
+  for (const [div] of M.DIVISIONS) {
+    for (const [beats, unit] of [[3, 4], [7, 8], [5, 16], [3, 16], [3, 2]]) {
+      const g = M.newGroove({ div });
+      M.changeSignature(g, beats, unit);
+      assert.ok(M.divisionFits(g.div, beats, unit), `${div} -> ${beats}/${unit} : ${g.div}`);
+      assert.equal(g.measures[0].hh.length, M.stepsPerMeasure(g));
+    }
+  }
+});
+
+test('le swing deplace les contretemps, pas les temps', () => {
+  for (const div of [8, 16, 32]) {
+    const g = M.newGroove({ div, swing: 33 });
+    let beat = 0;
+    for (let t = 0; t < 24; t++) beat += tickStretch(g, t);
+    assert.ok(Math.abs(beat - 24) < 1e-9);
+  }
+  assert.equal(tickStretch(M.newGroove({ div: 12, swing: 50 }), 0), 1);
+});
+
+test('le metronome suit les temps', () => {
+  const clicks = (g, rate, offset) => Array.from({ length: M.measureTicks(g) }, (_, t) => clickAt(g, t, rate, offset)).filter(Boolean);
+  assert.deepEqual(clicks(M.newGroove(), 4), ['accent', 'beat', 'beat', 'beat']);
+  assert.deepEqual(clicks(M.newGroove({ beats: 6, unit: 8 }), 4), ['accent', 'beat']);
+  assert.equal(clicks(M.newGroove(), 8).length, 8);
+  assert.equal(clicks(M.newGroove(), 4, 12).length, 4);
+});
+
+test('MIDI : en-tete, longueur de piste et nombre de notes', () => {
+  const midi = Buffer.from(grooveToMidi(make({ title: 'Été' }, { hh: 'x---------------', s: 'f---------------', k: 'X---------------' })));
+  assert.equal(midi.toString('latin1', 0, 4), 'MThd');
+  assert.equal(midi.readUInt32BE(18), midi.length - 22);
+  assert.equal([...midi].filter((b) => b === 0x99).length, 5);
+});
+
+test('chaque frappe a un son, sans saturation', () => {
+  for (const lane of M.LANES) if (!lane.silent) for (const [char] of lane.marks) for (const [name] of VOICES[lane.id][char]) assert.ok(SOUND_NAMES.includes(name));
+  for (const name of SOUND_NAMES) {
+    const data = synthesize(name, 22050);
+    const peak = data.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    assert.ok(peak > 0.1 && peak <= 1, `${name} : ${peak}`);
+  }
+});
+
+test('un fichier abime est redresse ou refuse', () => {
+  assert.equal(M.normalize(null), null);
+  assert.equal(M.normalize({ measures: 'x' }), null);
+  const g = M.normalize({ tempo: 'vite', measures: [{ hh: 'x<script>', s: 5 }, null] });
+  assert.equal(g.tempo, 90);
+  assert.equal(g.measures[0].hh.length, 16);
+  assert.doesNotMatch(g.measures[0].hh, /</);
+});
