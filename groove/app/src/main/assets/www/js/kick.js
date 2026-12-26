@@ -211,11 +211,11 @@ function split(length, random) {
   return out;
 }
 
-/** Deux ou trois groupes, trou compris : des roulements courts et un plus long. */
+/** Deux a quatre groupes, trou compris : des roulements courts et un plus long. */
 function rolls(random) {
   const short = choose(random, [4, 4, 5, 5, 6]);
   const long = short + choose(random, [2, 3, 3, 4]);
-  return choose(random, [[short, long], [long, short], [short, short, long], [long, short, short], [short, long, long]]);
+  return choose(random, [[short, long], [long, short], [short, short, long], [long, short, short], [short, long, long], [short, long, long, short]]);
 }
 
 /**
