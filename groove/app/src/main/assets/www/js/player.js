@@ -5,7 +5,7 @@
  */
 import { MAX_TEMPO, measureTicks, stepTicks } from './model.js';
 import { CLICK_OFFSETS, clickAt, notesAt, tickSeconds } from './timing.js';
-import { SOUND_NAMES, VOICES, chokes, synthesize } from './sounds.js';
+import { VOICES, chokes, loadSounds } from './sounds.js';
 
 const AHEAD = 0.16; // secondes programmees d'avance
 const PERIOD = 25; // ms entre deux passages
@@ -32,57 +32,64 @@ export class Player {
     this.practice = { ...PRACTICE_DEFAULTS };
     this.volumes = {}; // piste -> 0..100
     this.muted = new Set();
-    this.buffers = new Map();
+    this.sounds = new Map(); // son -> prises
+    this.turns = {}; // son -> nombre de fois joue
     this.queue = [];
     this.onStop = () => {};
     this.onTempo = () => {};
   }
 
+  /** Charge la batterie, une seule fois. @returns {Promise<boolean>} faux s'il manque un son. */
+  load() {
+    this.loading ??= loadSounds().then((sounds) => {
+      this.sounds = sounds;
+      return [...sounds.values()].every((takes) => takes.length);
+    });
+    return this.loading;
+  }
+
+  /** Branche la sortie : un limiteur doux, puis de la marge (il remonte lui-meme le niveau). */
+  connect(ctx) {
+    this.ctx = ctx;
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -8;
+    limiter.ratio.value = 6;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.12;
+    const level = ctx.createGain();
+    level.gain.value = 0.65;
+    limiter.connect(level).connect(ctx.destination);
+    this.out = limiter;
+  }
+
   /** Le contexte audio n'est cree qu'au premier geste, comme l'exige le navigateur. */
   context() {
-    if (!this.ctx) {
-      this.ctx = new AudioContext({ latencyHint: 'interactive' });
-      const limiter = this.ctx.createDynamicsCompressor();
-      limiter.threshold.value = -8;
-      limiter.ratio.value = 6;
-      limiter.release.value = 0.12;
-      limiter.connect(this.ctx.destination);
-      this.out = limiter;
-    }
+    if (!this.ctx) this.connect(new AudioContext({ latencyHint: 'interactive' }));
     if (this.ctx.state !== 'running') this.ctx.resume();
     return this.ctx;
   }
 
-  buffer(name) {
-    if (!this.buffers.has(name)) {
-      const data = synthesize(name, this.ctx.sampleRate);
-      const buffer = this.ctx.createBuffer(1, data.length, this.ctx.sampleRate);
-      buffer.copyToChannel(data, 0);
-      this.buffers.set(name, buffer);
-    }
-    return this.buffers.get(name);
-  }
-
-  /** Prepare tous les sons avant de demarrer : pas d'a-coup au premier crash. */
-  warm() {
-    this.context();
-    for (const name of SOUND_NAMES) this.buffer(name);
-  }
-
+  /** Joue un son ; `at` est l'instant de l'attaque. Les prises alternent d'un coup a l'autre. */
   sound(name, gain, at) {
+    const takes = this.sounds.get(name);
+    if (!takes?.length) return null;
+    const turn = (this.turns[name] = (this.turns[name] ?? -1) + 1);
+    const { buffer, attack } = takes[turn % takes.length];
     const source = this.ctx.createBufferSource();
-    source.buffer = this.buffer(name);
+    source.buffer = buffer;
     const level = this.ctx.createGain();
     level.gain.value = gain;
     source.connect(level).connect(this.bus ?? this.out);
-    source.start(Math.max(at, this.ctx.currentTime));
+    const from = at - attack;
+    const late = Math.max(0, this.ctx.currentTime - from);
+    source.start(from + late, late);
     return level;
   }
 
   strike(lane, char, at, ignoreMute = false) {
     if (!VOICES[lane] || (!ignoreMute && this.muted.has(lane))) return;
     if (chokes(lane, char) && this.openHat) {
-      this.openHat.gain.setTargetAtTime(0, Math.max(at, this.ctx.currentTime), 0.012);
+      this.openHat.gain.setTargetAtTime(0, Math.max(at, this.ctx.currentTime), 0.02);
       this.openHat = null;
     }
     const volume = (this.volumes[lane] ?? 100) / 100;
@@ -97,7 +104,7 @@ export class Player {
     if (this.playing || !VOICES[lane]) return;
     const ctx = this.context();
     this.bus = null;
-    this.strike(lane, char, ctx.currentTime + 0.06, true);
+    this.strike(lane, char, ctx.currentTime + 0.055, true);
   }
 
   /**
@@ -108,7 +115,7 @@ export class Player {
    */
   start(groove, { measure = 0, loop = () => null, plain = false } = {}) {
     this.stop();
-    this.warm();
+    this.context();
     this.groove = groove;
     this.loop = loop;
     this.plain = plain;
@@ -124,14 +131,20 @@ export class Player {
     this.tick = 0;
     this.measure = measure;
     this.counting = !plain && this.practice.countIn;
-    this.time = this.ctx.currentTime + 0.12;
-    this.timer = setInterval(() => this.pump(), PERIOD);
-    this.pump();
+    const run = (this.run = {});
+    // Les sons sont prets bien avant le premier appui, sauf juste apres le lancement.
+    this.load().then(() => {
+      if (this.run !== run) return;
+      this.time = this.ctx.currentTime + 0.12;
+      this.timer = setInterval(() => this.pump(), PERIOD);
+      this.pump();
+    });
   }
 
   stop() {
     if (!this.playing) return;
     clearInterval(this.timer);
+    this.run = null;
     this.playing = false;
     this.queue = [];
     this.current = null;

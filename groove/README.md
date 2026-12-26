@@ -45,13 +45,18 @@ WebView et JavaScript sans dépendance, dans `app/src/main/assets/www/js` :
 | `gs-url.js` | liens Groove Scribe |
 | `notation.js` | gravure de la partition en SVG |
 | `timing.js`, `player.js` | déroulement et lecture |
-| `sounds.js` | batterie synthétisée |
+| `sounds.js`, `kit.js` | sons de batterie |
 | `midi.js`, `store.js`, `bridge.js` | MIDI, fichiers, Android |
 | `ui/` | écrans |
 
 Le code est original ; seul le format des liens vient de Groove Scribe. Les glyphes de la
 partition sont extraits de la police Bravura (SIL OFL 1.1, `www/OFL.txt`) par
 `tools/extract_glyphs.py`.
+
+La batterie vient de [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums)
+(Versilian Studios, CC0), jouée par Austin McMahon. `tools/build_kit.py` choisit les prises,
+mélange les micros et règle les niveaux. Tom médium, tom grave et stacker sont dérivés
+d'autres éléments du kit, qui n'en a pas.
 
 ```bash
 cd tests && npm ci && npm test

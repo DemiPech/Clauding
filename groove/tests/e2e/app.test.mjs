@@ -216,3 +216,25 @@ app('telephone couche : la mesure tient sur une ligne', async (page) => {
   assert.equal(await page.locator('.block').count(), 1);
   assert.ok(await page.isVisible('#play-btn'));
 }, { viewport: { width: 844, height: 390 } });
+
+/** Rejoue un groove dans un contexte hors ligne : la vraie chaine sonore, sans haut-parleur. */
+app('le kit se charge et sonne : cale sur les temps, sans saturer', async (page) => {
+  const result = await page.evaluate(async () => {
+    const { Player } = await import('/js/player.js');
+    const { fromPreset, PRESETS } = await import('/js/presets.js');
+    const player = new Player();
+    const complete = await player.load();
+    const g = fromPreset(PRESETS.find((p) => p.title.startsWith('Rock, grosse')));
+    const ctx = new OfflineAudioContext(2, 48000 * 3, 48000);
+    player.connect(ctx);
+    Object.assign(player, { groove: () => g, loop: () => null, plain: true, playing: true, time: 0.1, tick: 0, measure: 0, played: 0, loops: 0, boost: 0 });
+    while (player.time < 2.4) player.advance();
+    const data = (await ctx.startRendering()).getChannelData(0);
+    const level = (from, to) => data.subarray(from * 48000, to * 48000).reduce((max, v) => Math.max(max, Math.abs(v)), 0);
+    return { complete, before: level(0, 0.09), beat: level(0.099, 0.13), snare: level(0.699, 0.73), peak: level(0, 3) };
+  });
+  assert.equal(result.complete, true);
+  assert.ok(result.before < 0.02, `silence avant le temps : ${result.before}`);
+  assert.ok(result.beat > 0.2 && result.snare > 0.2, JSON.stringify(result));
+  assert.ok(result.peak < 1, `crete : ${result.peak}`);
+});

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const WWW = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../app/src/main/assets/www');
 const ORIGIN = 'https://appassets.androidplatform.net';
-const MIME = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
+const MIME = { html: 'text/html', css: 'text/css', js: 'text/javascript', ogg: 'audio/ogg' };
 let browser;
 
 /** `files` : fichiers deja presents dans l'app ; `shared` : texte partage au lancement. */

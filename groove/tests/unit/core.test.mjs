@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 const js = '../../app/src/main/assets/www/js';
 const M = await import(`${js}/model.js`);
@@ -7,8 +8,9 @@ const { parseGrooveUrl, grooveToUrl } = await import(`${js}/gs-url.js`);
 const { rhythm, engrave } = await import(`${js}/notation.js`);
 const { tickStretch, clickAt } = await import(`${js}/timing.js`);
 const { grooveToMidi } = await import(`${js}/midi.js`);
+const { KIT } = await import(`${js}/kit.js`);
 const { PRESETS, fromPreset, starter } = await import(`${js}/presets.js`);
-const { SOUND_NAMES, VOICES, synthesize } = await import(`${js}/sounds.js`);
+const { CLICKS, SOUND_NAMES, VOICES } = await import(`${js}/sounds.js`);
 
 const make = (fields, ...measures) => {
   const g = M.newGroove(fields);
@@ -153,13 +155,11 @@ test('MIDI : en-tete, longueur de piste et nombre de notes', () => {
   assert.equal([...midi].filter((b) => b === 0x99).length, 5);
 });
 
-test('chaque frappe a un son, sans saturation', () => {
+test('chaque frappe a un son, chaque son a ses fichiers', () => {
   for (const lane of M.LANES) if (!lane.silent) for (const [char] of lane.marks) for (const [name] of VOICES[lane.id][char]) assert.ok(SOUND_NAMES.includes(name));
-  for (const name of SOUND_NAMES) {
-    const data = synthesize(name, 22050);
-    const peak = data.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-    assert.ok(peak > 0.1 && peak <= 1, `${name} : ${peak}`);
-  }
+  const expected = Object.entries(KIT).flatMap(([name, takes]) => takes.map((_, i) => `${name}${i + 1}.ogg`));
+  assert.deepEqual(fs.readdirSync(new URL('../../app/src/main/assets/www/kit', import.meta.url)).sort(), expected.sort());
+  for (const make of Object.values(CLICKS)) assert.ok(make(48000).every((v) => Math.abs(v) <= 1));
 });
 
 test('un fichier abime est redresse ou refuse', () => {

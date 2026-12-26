@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
         MIME.put("html", "text/html");
         MIME.put("css", "text/css");
         MIME.put("js", "text/javascript");
+        MIME.put("ogg", "audio/ogg");
         MIME.put("txt", "text/plain");
     }
 

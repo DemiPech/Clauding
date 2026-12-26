@@ -160,6 +160,7 @@ window.__androidShared = () => {
   if (text) openFromText(text);
 };
 window.__androidShared();
+player.load().then((complete) => complete || toast("Certains sons de batterie n'ont pas pu être chargés"));
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden') return;
