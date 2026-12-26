@@ -8,52 +8,133 @@
  */
 import { TICKS, beatGroups, isTriplet, measureTicks, stepTicks } from './model.js';
 
-export const KICK_STYLES = [
-  ['rock', 'Rock'],
-  ['metal', 'Métal'],
-];
-
-/** Figures d'un temps : [tics apres le temps, poids]. 6 = une double croche, 8 = un triolet. */
-const CELLS = {
+/**
+ * Un genre :
+ * - `cells` : figures d'un temps, [tics apres le temps, poids]. 6 = une double croche, 8 = un triolet ;
+ * - `target` : notes par temps visees, de la densite 0 a la densite 1 ;
+ * - `groups` : groupes qui se decalent contre la pulsation, en doubles croches ; `share` : part
+ *   des tirages qui les emploient ; `fill` : part de chaque groupe jouee a la densite 1 ;
+ *   `across` : les groupes traversent les barres de mesure au lieu de repartir sur le 1 ;
+ * - `rolling` : densite a partir de laquelle la double pedale passe sous la caisse claire ;
+ * - `feet` : ce que les pieds suivent, en secondes. `gap` : ecart minimal entre deux coups ;
+ *   au-dela de `run` coups d'affilee, l'ecart doit etre d'au moins `steady`.
+ */
+const DOUBLE_PEDAL = { gap: 0.052, run: 4, steady: 0.07 };
+export const STYLES = {
   rock: {
-    binary: [
-      [[], 2], [[0], 5], [[12], 4], [[0, 12], 5], [[0, 18], 4], [[18], 2], [[12, 18], 4], [[0, 12, 18], 3], [[6, 12], 1], [[0, 6], 1], [[6, 18], 1],
-    ],
-    ternary: [[[], 2], [[0], 5], [[16], 4], [[0, 16], 5], [[8, 16], 1], [[0, 8], 1]],
+    name: 'Rock',
+    hint: '« Et-un » et contretemps, au pied simple',
+    target: [0.2, 3],
+    share: 0,
+    rolling: Infinity,
+    feet: { gap: 0.105, run: 2, steady: 0.165 },
+    cells: {
+      binary: [
+        [[], 2], [[0], 5], [[12], 4], [[0, 12], 5], [[0, 18], 4], [[18], 2], [[12, 18], 4], [[0, 12, 18], 3], [[6, 12], 1], [[0, 6], 1], [[6, 18], 1],
+      ],
+      ternary: [[[], 2], [[0], 5], [[16], 4], [[0, 16], 5], [[8, 16], 1], [[0, 8], 1]],
+    },
   },
   metal: {
-    binary: [
-      [[0], 2], [[0, 12], 3], [[0, 12, 18], 5], [[0, 6, 12], 4], [[0, 6], 3], [[0, 6, 18], 2], [[6, 12, 18], 2], [[0, 6, 12, 18], 5],
-      // Avec des triples : hertas et rafales.
-      [[0, 3, 6, 12], 3], [[0, 6, 9, 12, 18], 3], [[0, 3, 6, 12, 18], 3], [[0, 3, 6, 12, 18, 21], 2], [[0, 12, 15, 18, 21], 2],
-    ],
-    ternary: [
-      [[0], 2], [[0, 16], 4], [[0, 8], 3], [[0, 8, 16], 5],
-      [[0, 4, 8, 16], 2], [[0, 8, 12, 16, 20], 2], [[0, 4, 8, 12, 16, 20], 3],
-    ],
+    name: 'Métal',
+    hint: 'Un peu de tout : galops, hertas, décalages, double pédale',
+    target: [0.6, 5.2],
+    share: 0.4,
+    groups: [[3, 3, 2], [3, 3, 3, 3, 4], [5, 5, 6], [3, 5, 3, 5], [3, 3, 4, 3, 3], [5, 3], [7, 5, 4]],
+    fill: 1,
+    rolling: 0.75,
+    feet: DOUBLE_PEDAL,
+    cells: {
+      binary: [
+        [[0], 2], [[0, 12], 3], [[0, 12, 18], 5], [[0, 6, 12], 4], [[0, 6], 3], [[0, 6, 18], 2], [[6, 12, 18], 2], [[0, 6, 12, 18], 5],
+        // Avec des triples : hertas et rafales.
+        [[0, 3, 6, 12], 3], [[0, 6, 9, 12, 18], 3], [[0, 3, 6, 12, 18], 3], [[0, 3, 6, 12, 18, 21], 2], [[0, 12, 15, 18, 21], 2],
+      ],
+      ternary: [
+        [[0], 2], [[0, 16], 4], [[0, 8], 3], [[0, 8, 16], 5],
+        [[0, 4, 8, 16], 2], [[0, 8, 12, 16, 20], 2], [[0, 4, 8, 12, 16, 20], 3],
+      ],
+    },
+  },
+  thrash: {
+    name: 'Thrash',
+    hint: 'Croches droites et galops, collés au riff',
+    target: [0.8, 4],
+    share: 0,
+    rolling: 0.85,
+    feet: { gap: 0.065, run: 3, steady: 0.075 },
+    forms: ['AAAA', 'AAAB', 'ABAB', 'AABB', 'AABC'],
+    cells: {
+      binary: [
+        [[0], 4], [[12], 2], [[0, 12], 6], [[12, 18], 2], [[0, 18], 2], [[0, 6], 2],
+        [[0, 12, 18], 7], [[0, 6, 12], 5], [[0, 6, 18], 2], [[6, 12, 18], 2], [[0, 6, 12, 18], 3],
+      ],
+      ternary: [[[0], 3], [[16], 2], [[0, 16], 7], [[0, 8], 3], [[8, 16], 2], [[0, 8, 16], 4]],
+    },
+  },
+  metalcore: {
+    name: 'Metalcore',
+    hint: 'Breakdowns : rafales serrées, puis des trous',
+    target: [0.4, 4],
+    share: 0.55,
+    groups: [[3, 3, 2], [3, 3, 3, 3, 4], [6, 6, 4], [3, 3, 4, 6], [4, 3, 3, 6], [6, 3, 3, 4]],
+    fill: 0.75,
+    rolling: Infinity,
+    feet: DOUBLE_PEDAL,
+    forms: ['ABAC', 'ABCB', 'AABC', 'ABCA'],
+    cells: {
+      binary: [
+        [[], 5], [[0], 3], [[18], 2], [[12, 18], 4], [[0, 6], 5], [[0, 18], 3], [[0, 6, 12], 6], [[6, 12, 18], 4], [[0, 6, 18], 3],
+        [[0, 6, 12, 18], 3], [[0, 3, 6], 4], [[0, 3, 6, 12], 4], [[12, 15, 18, 21], 3], [[0, 3, 6, 9], 2],
+      ],
+      ternary: [[[], 5], [[0], 3], [[8, 16], 4], [[0, 8], 5], [[0, 8, 16], 5], [[0, 4, 8], 4], [[0, 4, 8, 12], 2], [[16, 20], 2]],
+    },
+  },
+  hardcore: {
+    name: 'Hardcore',
+    hint: 'Two-step et D-beat, peu de coups, au pied simple',
+    target: [0.3, 2.4],
+    share: 0,
+    rolling: Infinity,
+    feet: { gap: 0.09, run: 2, steady: 0.14 },
+    forms: ['ABAB', 'ABAC', 'ABCB'],
+    cells: {
+      binary: [[[], 4], [[0], 7], [[12], 6], [[0, 12], 6], [[18], 2], [[0, 18], 3], [[12, 18], 3], [[0, 12, 18], 1]],
+      ternary: [[[], 4], [[0], 7], [[16], 6], [[0, 16], 6]],
+    },
+  },
+  djent: {
+    name: 'Djent',
+    hint: 'Groupes de 5, 7 ou 9 qui traversent les mesures',
+    target: [0.4, 4.5],
+    share: 1,
+    groups: [[5], [7], [9], [11], [5, 7], [7, 7, 9], [5, 5, 7], [3, 5, 7], [9, 7]],
+    fill: 0.75,
+    across: true,
+    rolling: Infinity,
+    feet: DOUBLE_PEDAL,
+  },
+  death: {
+    name: 'Death',
+    hint: 'Double pédale en nappe, rafales de triples',
+    target: [1.2, 6],
+    share: 0,
+    rolling: 0.35,
+    feet: { gap: 0.045, run: 8, steady: 0.062 },
+    forms: ['AAAA', 'AAAB', 'AABB', 'ABAB', 'AABC', 'ABAC'],
+    cells: {
+      binary: [
+        [[0], 2], [[0, 12], 5], [[0, 6], 3], [[12, 18], 2], [[0, 6, 12], 4], [[0, 12, 18], 5], [[0, 6, 18], 3], [[6, 12, 18], 3], [[0, 6, 12, 18], 9],
+        [[0, 3, 6, 12, 18], 3], [[0, 6, 12, 15, 18], 3], [[0, 3, 6, 9, 12], 2], [[0, 6, 12, 15, 18, 21], 4], [[0, 3, 6, 9, 12, 18], 3], [[0, 3, 6, 9, 12, 15, 18, 21], 3],
+      ],
+      ternary: [[[0], 2], [[0, 16], 4], [[0, 8], 3], [[8, 16], 2], [[0, 8, 16], 9], [[0, 4, 8, 16], 3], [[0, 8, 16, 20], 3], [[0, 4, 8, 12, 16, 20], 5]],
+    },
   },
 };
-
-/** Notes par temps visees, de la densite 0 a la densite 1. */
-const TARGET = { rock: [0.2, 3], metal: [0.6, 5.2] };
-
-/** Metal : au-dela, la double pedale continue passe sous la caisse claire. */
-const ROLLING = 0.75;
+export const KICK_STYLES = Object.entries(STYLES).map(([id, { name, hint }]) => [id, name, hint]);
 
 /** Retour des figures d'un temps a l'autre. */
 const FORMS = ['AABA', 'ABAB', 'AAAB', 'ABAC', 'ABCB'];
-
-/** Metal syncope : des groupes qui se decalent contre la pulsation, en doubles croches. */
-const GROUPINGS = [[3, 3, 2], [3, 3, 3, 3, 4], [5, 5, 6], [3, 5, 3, 5], [3, 3, 4, 3, 3], [5, 3], [7, 5, 4]];
-
-/**
- * Ce que les pieds suivent, en secondes. `gap` : ecart minimal entre deux coups ;
- * au-dela de `run` coups d'affilee, l'ecart doit etre d'au moins `steady`.
- */
-const FEET = {
-  rock: { gap: 0.105, run: 2, steady: 0.165 },
-  metal: { gap: 0.052, run: 4, steady: 0.07 },
-};
 
 /** Hasard reproductible (mulberry32). */
 function seeded(seed) {
@@ -76,11 +157,12 @@ const choose = (random, list) => list[Math.floor(random() * list.length)];
 function drawCell(g, style, random) {
   const per = stepTicks(g);
   const ternary = isTriplet(g.div) && g.div !== 48;
-  const cells = CELLS[style][ternary ? 'ternary' : 'binary']
+  const { cells: figures, target: range } = STYLES[style];
+  const cells = figures[ternary ? 'ternary' : 'binary']
     .map(([ticks, weight]) => [ticks, Math.log(weight) - Math.log(-Math.log(random() || 1e-9))])
     .filter(([ticks]) => ticks.every((t) => t % per === 0));
   // Tout le curseur sert, meme quand la grille ne permet que quelques notes par temps.
-  const [low, high] = [TARGET[style][0], Math.min(TARGET[style][1], Math.max(...cells.map(([ticks]) => ticks.length)))];
+  const [low, high] = [range[0], Math.min(range[1], Math.max(...cells.map(([ticks]) => ticks.length)))];
   return (density) => {
     const target = low + (high - low) * density;
     const score = ([ticks, luck]) => luck - 3 * Math.abs(ticks.length - target);
@@ -90,7 +172,7 @@ function drawCell(g, style, random) {
 
 /** Figures en motif : chaque temps recoit A, B ou C. Un temps long est complete par la suite de la figure. */
 function motif(g, style, random) {
-  const form = choose(random, FORMS);
+  const form = choose(random, STYLES[style].forms ?? FORMS);
   const cells = { A: drawCell(g, style, random), B: drawCell(g, style, random), C: drawCell(g, style, random) };
   return (density) =>
     beatGroups(g.beats, g.unit).flatMap(([start, length], i) => {
@@ -99,36 +181,48 @@ function motif(g, style, random) {
     });
 }
 
-/** Groupes decales ; la meme frappe doublee sur chacun garde le dessin reconnaissable. */
-function syncopated(g, random) {
+/**
+ * Groupes decales. Chaque longueur de groupe a son dessin, repris a chaque retour : le premier
+ * coup d'abord, puis les autres dans un ordre tire une fois, que la densite devoile peu a peu.
+ */
+function syncopated(g, style, random) {
+  const { groups: choices, fill, across } = STYLES[style];
   const ternary = isTriplet(g.div) && g.div !== 48;
   const unit = Math.max(ternary ? 8 : 6, stepTicks(g));
-  const groups = choose(random, GROUPINGS);
-  const second = random() < 0.65 ? 1 : 2;
-  const doubledFrom = 0.2 + 0.2 * random();
-  return (density) => {
+  const groups = choose(random, choices);
+  const orders = new Map();
+  for (const size of groups) {
+    if (orders.has(size)) continue;
+    // Le coup voisin du premier sort souvent en tete : "ta-ka" plutot que des notes isolees.
+    const rest = Array.from({ length: size - 1 }, (_, i) => [i + 1, random() * (i ? 1 : 2)]);
+    orders.set(size, [0, ...rest.sort((a, b) => b[1] - a[1]).map(([i]) => i)]);
+  }
+  // En triples croches, le premier coup de chaque groupe finit par se doubler.
+  const flamFrom = (unit / 2) % stepTicks(g) ? Infinity : 0.55 + 0.35 * random();
+  const length = measureTicks(g);
+  return (density, index = 0) => {
+    const from = across ? index * length : 0;
     const out = [];
-    for (let at = 0, i = 0; at < measureTicks(g); at += groups[i++ % groups.length] * unit) {
-      out.push(at);
-      if (density >= doubledFrom) out.push(at + second * unit);
+    for (let at = 0, i = 0; at < from + length; at += groups[i++ % groups.length] * unit) {
+      const size = groups[i % groups.length];
+      const count = 1 + Math.round((size - 1) * fill * density);
+      if (density >= flamFrom) out.push(at + unit / 2);
+      for (const step of orders.get(size).slice(0, count)) out.push(at + step * unit);
     }
-    return out;
+    return out.filter((t) => t >= from && t < from + length).map((t) => t - from);
   };
 }
 
-/** Un dessin complet : densite -> tics dans la mesure. */
+/** Un dessin complet : (densite, rang de la mesure) -> tics dans la mesure. */
 function design(g, style, random) {
-  const luck = random();
-  const offbeat = syncopated(g, random);
-  const regular = motif(g, style, random);
-  return (density) => (style === 'metal' && luck < 0.7 - density ? offbeat : regular)(density);
+  return random() < STYLES[style].share ? syncopated(g, style, random) : motif(g, style, random);
 }
 
 const strength = (tick) => (tick % TICKS === 0 ? 3 : tick % 12 === 0 ? 2 : tick % 6 === 0 || tick % 8 === 0 ? 1 : 0);
 
 /** Retire ce qui irait trop vite pour les pieds, en gardant de preference les temps forts. */
 function playable(ticks, g, style) {
-  const { gap, run, steady } = FEET[style];
+  const { gap, run, steady } = STYLES[style].feet;
   const seconds = (a, b) => ((b - a) * 60) / g.tempo / TICKS + 1e-9;
   const end = measureTicks(g); // le premier temps de la mesure suivante compte aussi
   const kept = [];
@@ -153,14 +247,13 @@ function playable(ticks, g, style) {
 }
 
 /** Accorde un dessin a une mesure : caisse claire, crashs, premier temps, vitesse. */
-function fit(g, measure, ticks, style, density) {
+function fit(g, measure, ticks, style, density, first) {
   const per = stepTicks(g);
   const snare = (tick) => /[oOfdbx]/.test(measure.s[tick / per]);
   const crash = (tick) => /[cs]/.test(measure.hh[tick / per]);
-  // Seule la double pedale continue passe sous la caisse claire.
-  const free = (tick) => (style === 'metal' && density >= ROLLING) || !snare(tick);
+  const free = (tick) => density >= STYLES[style].rolling || !snare(tick);
   const wanted = new Set(ticks);
-  wanted.add(0);
+  if (first) wanted.add(0);
   for (let tick = 0; tick < measureTicks(g); tick += per) if (crash(tick)) wanted.add(tick);
   const usable = [...wanted].filter((t) => t < measureTicks(g) && t % per === 0 && free(t)).sort((a, b) => a - b);
   return playable(usable, g, style);
@@ -174,20 +267,22 @@ function write(line, ticks, per) {
 
 /**
  * Lignes de grosse caisse pour les mesures `indices`, une par mesure.
- * @param {{ style: 'rock'|'metal', density: number }} options densite de 0 (aere) a 1 (charge)
+ * @param {{ style: string, density: number }} options cle de STYLES ; densite de 0 (aere) a 1 (charge)
  */
 export function kickLines(g, indices, { style, density }, seed) {
   const random = seeded(seed);
-  const base = design(g, style, random)(density);
+  const { across } = STYLES[style];
+  const base = design(g, style, random);
   const groups = beatGroups(g.beats, g.unit);
   const turn = groups.at(-1)[0];
   return indices.map((index, i) => {
     // Sur plusieurs mesures : meme dessin, avec une relance au dernier temps une fois sur deux.
     const other = design(g, style, random)(density);
-    const varied = i % 2 === 1 && groups.length > 1;
-    const ticks = varied ? [...base.filter((t) => t < turn), ...other.filter((t) => t >= turn)] : base;
+    const varied = !across && i % 2 === 1 && groups.length > 1;
+    const own = base(density, i);
+    const ticks = varied ? [...own.filter((t) => t < turn), ...other.filter((t) => t >= turn)] : own;
     const measure = g.measures[index];
-    return write(measure.k, fit(g, measure, ticks, style, density), stepTicks(g));
+    return write(measure.k, fit(g, measure, ticks, style, density, i === 0 || !across), stepTicks(g));
   });
 }
 

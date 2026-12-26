@@ -56,8 +56,12 @@ export function kickSheet(player) {
     );
     return row;
   };
+  const hint = h('p', { class: 'hint', id: 'kick-hint' });
+  const describe = () => (hint.textContent = KICK_STYLES.find(([id]) => id === options.style)[2]);
+  describe();
   const styles = choice(KICK_STYLES.map(([id, name]) => [id, name, `kick-${id}`]), options.style, (style) => {
     options.style = style;
+    describe();
     remember();
     adjust();
   });
@@ -76,6 +80,7 @@ export function kickSheet(player) {
 
   openSheet('Générer la grosse caisse', [
     styles,
+    hint,
     h('div', { class: 'ends' }, h('span', {}, 'Aéré'), h('span', {}, 'Dense')),
     density,
     scope && h('div', { class: 'scope' }, scope),

@@ -174,7 +174,7 @@ test('un fichier abime est redresse ou refuse', () => {
   assert.doesNotMatch(g.measures[0].hh, /</);
 });
 
-const { KICK_STYLES, kickLines, newSeed } = await import(new URL('../../app/src/main/assets/www/js/kick.js', import.meta.url));
+const { KICK_STYLES, STYLES, kickLines, newSeed } = await import(new URL('../../app/src/main/assets/www/js/kick.js', import.meta.url));
 const kickModel = await import(new URL('../../app/src/main/assets/www/js/model.js', import.meta.url));
 const DENSITIES = [0, 0.25, 0.5, 0.75, 1];
 
@@ -194,10 +194,10 @@ test('grosse caisse generee : valide partout, jouable, hors de la caisse claire'
               const where = `${beats}/${unit} ${div} ${tempo} ${style} ${density} ${seed} ${line}`;
               assert.equal(line.length, steps, where);
               assert.equal(line[0], 'o', where);
-              if (middle && (style === 'rock' || density < 0.75)) assert.equal(line[middle], '-', where);
+              if (middle && density < STYLES[style].rolling) assert.equal(line[middle], '-', where);
               const hits = [...line].flatMap((c, i) => (c === 'o' ? [i] : []));
               const gaps = hits.map((h, i) => (((hits[i + 1] ?? steps) - h) * stepTicks(g) * 60) / tempo / TICKS);
-              if (hits.length > 1) assert.ok(Math.min(...gaps) >= (style === 'rock' ? 0.105 : 0.052) - 1e-6, where);
+              if (hits.length > 1) assert.ok(Math.min(...gaps) >= STYLES[style].feet.gap - 1e-6, where);
             }
           }
         }
@@ -220,8 +220,21 @@ test('grosse caisse generee : la densite etoffe le meme motif, le pied de charle
         mean[i] += line.replace(/[^oX]/g, '').length / 300;
       });
     }
+    const seen = new Set(Array.from({ length: 300 }, (_, seed) => kickLines(g, [0], { style, density: 0.5 }, seed)[0]));
+    assert.ok(seen.size >= 40, `${style} : ${seen.size} motifs`);
     assert.ok(mean.every((m, i) => !i || m > mean[i - 1]) && mean[4] > mean[0] * 2, `${style} ${mean}`);
   }
   g.measures[0].s = 'OOOOOOOOOOOOOOOO';
   assert.equal(newSeed(g, [0], { style: 'rock', density: 0.5 }), null);
+});
+
+test('djent : les groupes traversent la barre de mesure', () => {
+  const g = kickModel.newGroove({ tempo: 120 });
+  g.measures[0].s = '-'.repeat(16);
+  for (let i = 0; i < 4; i++) g.measures.push(structuredClone(g.measures[0]));
+  const text = kickLines(g, [0, 1, 2, 3, 4], { style: 'djent', density: 0 }, 1).join('');
+  const starts = [...text].flatMap((c, i) => (c === 'o' ? [i] : []));
+  const sizes = starts.slice(1).map((s, i) => s - starts[i]);
+  assert.ok(STYLES.djent.groups.some((groups) => sizes.every((size, i) => size === groups[i % groups.length])), sizes.join());
+  assert.ok(starts.some((s) => s % 16 && s > 16), text);
 });

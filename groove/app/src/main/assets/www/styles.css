@@ -622,6 +622,10 @@ input[type='range'] {
   height: 44px;
 }
 
+#kick-hint {
+  margin-top: 10px;
+}
+
 .scope {
   margin-top: 8px;
 }
