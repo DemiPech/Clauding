@@ -251,3 +251,35 @@ app('choisir un kit : retenu au lancement suivant', async (page) => {
   assert.match(await page.textContent('#menu-kit'), /Métal/);
   assert.ok(asked.some((url) => url.includes('/kit/metal/kick1.ogg')));
 });
+
+app('poser une note en bas de la grille ne fait pas bouger la page', async (page) => {
+  await page.click('#division-btn');
+  await page.click('#div-32');
+  await page.click('#measure-add');
+  // Assez bas pour cacher les onglets de mesure.
+  await page.$eval('#work', (work) => (work.scrollTop = 170));
+  const target = cell('k', 21);
+  const top = async () => (await page.locator(target).boundingBox()).y;
+  const before = await top();
+  for (const mark of ['o', '-']) {
+    await page.tap(target);
+    assert.equal((await line(page, 'k'))[21], mark);
+    assert.ok(Math.abs((await top()) - before) <= 1, `${before} -> ${await top()}`);
+  }
+});
+
+app('la partition qui grandit ne deplace pas la case touchee', async (page) => {
+  await page.click('#lanes-btn');
+  for (const lane of ['t1', 't2', 't3', 't4']) await page.click(`[data-lane-toggle="${lane}"]`);
+  await page.click('#sheet-close');
+  for (const step of [4, 12]) await page.tap(cell('s', step)), await page.tap(cell('s', step));
+  await page.$eval('#work', (work) => (work.scrollTop = 60));
+  await page.tap(cell('s', 9));
+  await page.click('#brushes [data-char="O"]');
+  const height = () => page.$eval('#score', (score) => score.offsetHeight);
+  const top = async () => (await page.locator(cell('s', 9)).boundingBox()).y;
+  const before = [await height(), await top()];
+  await page.tap(cell('s', 9));
+  assert.notEqual(await height(), before[0]);
+  assert.ok(Math.abs((await top()) - before[1]) <= 1, `${before[1]} -> ${await top()}`);
+});

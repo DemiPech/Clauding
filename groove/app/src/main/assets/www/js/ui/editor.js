@@ -32,7 +32,11 @@ function renderScore() {
   const key = JSON.stringify([width, session.groove]);
   if (key !== scoreKey) {
     scoreKey = key;
-    $('#score').innerHTML = engrave(session.groove, { width: width / 0.86 }).svg;
+    const score = $('#score');
+    const height = score.offsetHeight;
+    score.innerHTML = engrave(session.groove, { width: width / 0.86 }).svg;
+    // Un accent ou une ligne de plus agrandit la partition : la grille reste sous le doigt.
+    $('#work').scrollTop += score.offsetHeight - height;
   }
   markCurrentMeasure();
 }
@@ -78,7 +82,12 @@ function renderMeasures() {
     h('button', { class: 'measure add', id: 'measure-add', 'aria-label': 'Ajouter une mesure', onclick: addMeasure, html: icon('plus') }),
     h('button', { class: 'measure add', id: 'measure-menu', 'aria-label': 'Actions sur la mesure', onclick: measureMenu, html: icon('more') }),
   );
-  $('#measures [aria-selected="true"]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // Defiler la barre seule : scrollIntoView ferait aussi remonter la grille.
+  const bar = $('#measures');
+  const tab = bar.querySelector('[aria-selected="true"]');
+  const left = tab.offsetLeft - bar.offsetLeft;
+  if (left < bar.scrollLeft) bar.scrollLeft = left;
+  else if (left + tab.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = left + tab.offsetWidth - bar.clientWidth;
 }
 
 const full = () => toast(`${MAX_MEASURES} mesures au maximum`);
