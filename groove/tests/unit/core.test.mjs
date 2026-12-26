@@ -173,3 +173,55 @@ test('un fichier abime est redresse ou refuse', () => {
   assert.equal(g.measures[0].hh.length, 16);
   assert.doesNotMatch(g.measures[0].hh, /</);
 });
+
+const { KICK_STYLES, kickLines, newSeed } = await import(new URL('../../app/src/main/assets/www/js/kick.js', import.meta.url));
+const kickModel = await import(new URL('../../app/src/main/assets/www/js/model.js', import.meta.url));
+const DENSITIES = [0, 0.25, 0.5, 0.75, 1];
+
+test('grosse caisse generee : valide partout, jouable, hors de la caisse claire', () => {
+  const { DIVISIONS, divisionFits, newGroove, stepTicks, stepsPerMeasure, TICKS } = kickModel;
+  for (const [beats, unit] of [[4, 4], [3, 4], [6, 8], [7, 8], [5, 4], [2, 2], [1, 4]]) {
+    for (const [div] of DIVISIONS.filter(([d]) => divisionFits(d, beats, unit))) {
+      for (const tempo of [60, 120, 220]) {
+        const g = newGroove({ beats, unit, div, tempo });
+        const steps = stepsPerMeasure(g);
+        const middle = steps >> 1;
+        g.measures[0].s = [...g.measures[0].s].map((_, i) => (i === middle && i ? 'O' : '-')).join('');
+        for (const [style] of KICK_STYLES) {
+          for (const density of DENSITIES) {
+            for (let seed = 0; seed < 8; seed++) {
+              const [line] = kickLines(g, [0], { style, density }, seed);
+              const where = `${beats}/${unit} ${div} ${tempo} ${style} ${density} ${seed} ${line}`;
+              assert.equal(line.length, steps, where);
+              assert.equal(line[0], 'o', where);
+              if (middle && (style === 'rock' || density < 0.75)) assert.equal(line[middle], '-', where);
+              const hits = [...line].flatMap((c, i) => (c === 'o' ? [i] : []));
+              const gaps = hits.map((h, i) => (((hits[i + 1] ?? steps) - h) * stepTicks(g) * 60) / tempo / TICKS);
+              if (hits.length > 1) assert.ok(Math.min(...gaps) >= (style === 'rock' ? 0.105 : 0.052) - 1e-6, where);
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test('grosse caisse generee : la densite etoffe le meme motif, le pied de charley reste', () => {
+  const g = kickModel.newGroove({ tempo: 110 });
+  g.measures[0].s = '----O-------O---';
+  g.measures[0].k = '--x-------------';
+  for (const [style] of KICK_STYLES) {
+    const mean = DENSITIES.map(() => 0);
+    for (let seed = 0; seed < 300; seed++) {
+      DENSITIES.forEach((density, i) => {
+        const [line] = kickLines(g, [0], { style, density }, seed);
+        assert.match(line[2], /[xX]/);
+        assert.deepEqual(kickLines(g, [0], { style, density }, seed), [line]);
+        mean[i] += line.replace(/[^oX]/g, '').length / 300;
+      });
+    }
+    assert.ok(mean.every((m, i) => !i || m > mean[i - 1]) && mean[4] > mean[0] * 2, `${style} ${mean}`);
+  }
+  g.measures[0].s = 'OOOOOOOOOOOOOOOO';
+  assert.equal(newSeed(g, [0], { style: 'rock', density: 0.5 }), null);
+});

@@ -57,6 +57,7 @@ function renderTransport() {
   $('#tempo').textContent = live ? player.tempo() : session.groove.tempo;
   $('#play-btn').innerHTML = icon(live ? 'stop' : 'play');
   $('#play-btn').setAttribute('aria-label', live ? 'Arrêter' : 'Lire');
+  if ($('#kick-listen')) $('#kick-listen').textContent = live ? 'Arrêter' : 'Écouter';
   const p = player.practice;
   $('#metronome-btn').setAttribute('aria-pressed', String(p.metronome));
   $('#loop-btn').setAttribute('aria-pressed', String(loopMeasure));

@@ -22,6 +22,8 @@ s'installe par-dessus l'ancienne et garde les grooves.
 - **Toucher le nom d'une piste** : remplir, décaler, vider, régler le volume, couper le son.
 - **+** recopie la mesure affichée ; toucher la mesure active ouvre ses actions.
 - **Pistes** affiche les toms et le doigté.
+- **Générer** propose une grosse caisse rock ou métal, accordée à la caisse claire, aux
+  crashs et au tempo. Le curseur aéré / dense étoffe ou allège le motif proposé.
 
 ## Travailler
 

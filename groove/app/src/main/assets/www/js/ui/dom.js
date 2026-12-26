@@ -73,8 +73,9 @@ export function markSvg(lane, char) {
 
 let onDismiss = null;
 
-/** Ouvre une feuille. `content` : noeuds ; `dismissed` : appele si on la ferme sans choisir. */
-export function openSheet(title, content, { dismissed } = {}) {
+/** Ouvre une feuille. `content` : noeuds ; `dismissed` : appele si on la ferme sans choisir ;
+ * `clear` : la partition reste lisible au-dessus. */
+export function openSheet(title, content, { dismissed, clear } = {}) {
   closeSheet();
   onDismiss = dismissed ?? null;
   const panel = h(
@@ -84,7 +85,7 @@ export function openSheet(title, content, { dismissed } = {}) {
     h('div', { class: 'panel-body' }, content),
   );
   const sheet = $('#sheet');
-  sheet.replaceChildren(h('div', { class: 'scrim', onclick: () => closeSheet() }), panel);
+  sheet.replaceChildren(h('div', { class: clear ? 'scrim clear' : 'scrim', onclick: () => closeSheet() }), panel);
   sheet.hidden = false;
 }
 

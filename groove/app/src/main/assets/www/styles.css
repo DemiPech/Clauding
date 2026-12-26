@@ -181,7 +181,7 @@ main {
 
 .chips {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -189,7 +189,7 @@ main {
 .chip {
   flex: none;
   height: 38px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 19px;
   white-space: nowrap;
@@ -603,6 +603,44 @@ input[type='range'] {
   position: absolute;
   inset: 0;
   background: rgba(0, 0, 0, 0.55);
+}
+
+.scrim.clear {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+#kick-density {
+  width: 100%;
+  height: 44px;
+}
+
+.scope {
+  margin-top: 8px;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.actions .pill {
+  height: 52px;
+}
+
+.actions .main {
+  background: var(--brass);
+  color: var(--ink);
+  font-weight: 650;
 }
 
 .panel {

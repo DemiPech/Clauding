@@ -283,3 +283,45 @@ app('la partition qui grandit ne deplace pas la case touchee', async (page) => {
   assert.notEqual(await height(), before[0]);
   assert.ok(Math.abs((await top()) - before[1]) <= 1, `${before[1]} -> ${await top()}`);
 });
+
+app('generer la grosse caisse : tirage, densite, annulation, notes a la main respectees', async (page) => {
+  const kicks = async () => (await line(page, 'k')).replace(/[^o]/g, '').length;
+  const density = (value) => page.$eval('#kick-density', (input, v) => {
+    input.value = v;
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('change'));
+  }, value);
+  const others = [await line(page, 'hh'), await line(page, 's')];
+  const start = await line(page, 'k');
+  await page.click('#kick-btn');
+  await page.click('#kick-metal');
+  await density(100);
+  assert.equal(await line(page, 'k'), start, 'rien ne change avant de generer');
+  await page.click('#kick-generate');
+  const dense = await kicks();
+  const first = await line(page, 'k');
+  assert.notEqual(first, start);
+  await density(0);
+  assert.ok((await kicks()) < dense, `${dense} -> ${await kicks()}`);
+  await density(100);
+  assert.equal(await line(page, 'k'), first, 'le meme motif revient');
+  assert.deepEqual([await line(page, 'hh'), await line(page, 's')], others);
+  await page.click('#kick-listen');
+  assert.equal(await page.textContent('#kick-listen'), 'Arrêter');
+  await page.click('#kick-listen');
+  await page.click('#sheet-close');
+  for (let i = 0; i < 3; i++) await page.click('#undo-btn');
+  assert.equal(await line(page, 'k'), start);
+
+  // Un coup ajoute a la main : le curseur ne l'ecrase pas.
+  await page.click('#kick-btn');
+  assert.equal(await page.getAttribute('#kick-metal', 'aria-pressed'), 'true');
+  await density(0);
+  await page.click('#kick-generate');
+  await page.click('#sheet-close');
+  await page.tap(cell('k', 15));
+  const edited = await line(page, 'k');
+  await page.click('#kick-btn');
+  await density(100);
+  assert.equal(await line(page, 'k'), edited);
+});

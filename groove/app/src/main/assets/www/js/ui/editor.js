@@ -5,6 +5,7 @@ import {
 } from '../model.js';
 import { engrave } from '../notation.js';
 import { $, closeSheet, h, icon, markSvg, openMenu, openSheet, toast } from './dom.js';
+import { kickSheet } from './kick.js';
 import { session, store } from './session.js';
 
 const LONG_PRESS = 420;
@@ -367,6 +368,7 @@ function laneSheet(lane) {
   const button = (label, action, props = {}) => h('button', { class: 'pill', onclick: action, ...props }, label);
 
   const body = [
+    lane.id === 'k' && h('div', { class: 'pills' }, button('Générer selon un genre', () => kickSheet(player), { id: 'lane-generate' })),
     h('h3', {}, `Remplir la mesure ${i + 1}`),
     h('div', { class: 'pills' }, quick.map(([label, kind, char]) => button(label, () => write((g) => fill(g, lane.id, kind, char ?? brush)), { 'data-fill': kind }))),
     h('h3', {}, 'Décaler et vider'),
@@ -514,6 +516,7 @@ export function setupEditor(p) {
   $('#signature-btn').onclick = signatureSheet;
   $('#division-btn').onclick = divisionSheet;
   $('#lanes-btn').onclick = lanesSheet;
+  $('#kick-btn').onclick = () => kickSheet(player);
   $('#score').addEventListener('click', (event) => {
     const box = $('#score').getBoundingClientRect();
     const hit = [...$('#score').querySelectorAll('.area')].find((a) => {
