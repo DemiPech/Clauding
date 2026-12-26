@@ -17,9 +17,11 @@ import { TICKS, beatGroups, isTriplet, measureTicks, stepTicks } from './model.j
  *   `across` : les groupes traversent les barres de mesure au lieu de repartir sur le 1 ;
  *   `reset` : mais ils y reviennent toutes les 1, 2, 4 ou 8 mesures ; `riff` : longueurs de riff
  *   decoupees au hasard en groupes ;
+ *   `digits` : rafales et silences de longueurs quelconques ;
  *   `solid` : les coups d'un groupe se suivent sans trou, en roulement ; `doubled` : densite ou les triples croches arrivent ;
  * - `families` : plusieurs facons de jouer le genre, une par tirage, chacune avec ces champs ;
  * - `rolling` : densite a partir de laquelle la double pedale passe sous la caisse claire ;
+ * - `dodge` : un coup qui tombe sur la caisse claire est joue une double croche plus tot ;
  * - `feet` : ce que les pieds suivent, en secondes. `gap` : ecart minimal entre deux coups ;
  *   au-dela de `run` coups d'affilee, l'ecart doit etre d'au moins `steady`.
  */
@@ -109,16 +111,20 @@ export const STYLES = {
   },
   djent: {
     name: 'Djent',
-    hint: 'Boucles décalées, longs riffs impairs, roulements, grooves troués',
+    hint: 'Boucles, longs riffs impairs, roulements, grooves troués, breakdowns',
     rolling: Infinity,
+    dodge: true,
     feet: DOUBLE_PEDAL,
     families: [
-      { name: 'Boucle décalée', weight: 7, fill: 0.75, across: true, groups: [[5], [7], [4, 3], [9], [11], [5, 7], [7, 7, 9], [5, 5, 7], [3, 5, 7], [9, 7]] },
+      { name: 'Boucle décalée', weight: 7, fill: 0.75, across: true, groups: [[5], [7], [4, 3], [9], [11], [5, 7], [7, 7, 9], [5, 5, 7], [3, 5, 7], [3, 5], [3, 5, 5], [9, 7]] },
       // Un riff plus long que la mesure, sous des mains qui restent a 4/4, coupe pour retomber
-      // sur le 1. Meshuggah : 25 doubles croches (Rational Gaze), 17 croches (Do Not Look Down).
-      { name: 'Riff impair', weight: 5, fill: 0.8, across: true, reset: [2, 4, 8], riff: [11, 13, 15, 17, 19, 21, 23, 25, 25, 34, 34] },
+      // sur le 1. Meshuggah : 25 doubles croches (Rational Gaze), 17 croches (Do Not Look Down),
+      // 23 (Lethargica) ; Periphery : une mesure de 7/8, donc 14 (Atropos).
+      { name: 'Riff impair', weight: 5, fill: 0.8, across: true, reset: [2, 4, 8], riff: [11, 13, 14, 14, 15, 17, 19, 21, 23, 25, 25, 34, 34] },
       // Un roulement court, un long, un trou entre les deux, sans respecter la barre (Monuments, Regenerate).
       { name: 'Roulements', weight: 4, fill: 0.8, across: true, reset: [1, 2, 4], solid: true },
+      // Coups et silences sans repetition, comme si on lisait une suite de chiffres (After The Burial, Pi).
+      { name: 'Breakdown imprévisible', weight: 4, fill: 1, across: true, reset: [4], digits: true },
       // La caisse claire tient le temps, la grosse caisse suit la guitare et laisse des trous.
       {
         name: 'Groove troué', weight: 6, target: [0.3, 3.4], forms: ['ABAC', 'ABCB', 'ABCA', 'AABC', 'ABCC'],
@@ -218,6 +224,29 @@ function rolls(random) {
   return choose(random, [[short, long], [long, short], [short, short, long], [long, short, short], [short, long, long], [short, long, long, short]]);
 }
 
+/** Rafales de 1 a 7 coups et silences de 1 a 3 pas, tires un par un sur toute la longueur. */
+function digits(steps, random) {
+  const out = [];
+  for (let at = 0; at < steps; at += out.at(-1).size) {
+    const hits = choose(random, [1, 1, 2, 3, 3, 4, 5, 6, 7]);
+    out.push({ size: hits + choose(random, [1, 1, 1, 2, 3]), order: Array.from({ length: hits }, (_, i) => i) });
+  }
+  return out;
+}
+
+/** Groupes d'un genre ; ceux de meme longueur partagent le meme dessin. */
+function grouped(spec, random) {
+  const sizes = spec.riff ? split(choose(random, spec.riff), random) : spec.solid ? rolls(random) : choose(random, spec.groups);
+  const orders = new Map();
+  for (const size of sizes) {
+    if (orders.has(size)) continue;
+    // Le coup voisin du premier sort souvent en tete : "ta-ka" plutot que des notes isolees.
+    const rest = Array.from({ length: size - 1 }, (_, i) => [i + 1, spec.solid ? -i : random() * (i ? 1 : 2)]);
+    orders.set(size, [0, ...rest.sort((a, b) => b[1] - a[1]).map(([i]) => i)]);
+  }
+  return sizes.map((size) => ({ size, order: orders.get(size) }));
+}
+
 /**
  * Groupes decales. Chaque longueur de groupe a son dessin, repris a chaque retour : le premier
  * coup d'abord, puis les autres dans un ordre tire une fois, que la densite devoile peu a peu.
@@ -226,26 +255,19 @@ function syncopated(g, spec, random) {
   const { fill, across } = spec;
   const ternary = isTriplet(g.div) && g.div !== 48;
   const unit = Math.max(ternary ? 8 : 6, stepTicks(g));
-  const groups = spec.riff ? split(choose(random, spec.riff), random) : spec.solid ? rolls(random) : choose(random, spec.groups);
+  const length = measureTicks(g);
   const reset = spec.reset ? choose(random, spec.reset) : Infinity;
-  const orders = new Map();
-  for (const size of groups) {
-    if (orders.has(size)) continue;
-    // Le coup voisin du premier sort souvent en tete : "ta-ka" plutot que des notes isolees.
-    const rest = Array.from({ length: size - 1 }, (_, i) => [i + 1, spec.solid ? -i : random() * (i ? 1 : 2)]);
-    orders.set(size, [0, ...rest.sort((a, b) => b[1] - a[1]).map(([i]) => i)]);
-  }
+  const groups = spec.digits ? digits((reset * length) / unit, random) : grouped(spec, random);
   // En triples croches, le premier coup de chaque groupe finit par se doubler.
   const doubledFrom = (unit / 2) % stepTicks(g) ? Infinity : (spec.doubled ?? 0.55) + 0.35 * random();
-  const length = measureTicks(g);
   return (density, index = 0) => {
     const from = across ? (index % reset) * length : 0;
     const out = [];
-    for (let at = 0, i = 0; at < from + length; at += groups[i++ % groups.length] * unit) {
-      const size = groups[i % groups.length];
-      const count = 1 + Math.round((size - 1) * fill * density);
+    for (let at = 0, i = 0; at < from + length; at += groups[i++ % groups.length].size * unit) {
+      const { order } = groups[i % groups.length];
+      const count = 1 + Math.round((order.length - 1) * fill * density);
       if (density >= doubledFrom) out.push(at + unit / 2);
-      for (const step of orders.get(size).slice(0, count)) out.push(at + step * unit);
+      for (const step of order.slice(0, count)) out.push(at + step * unit);
     }
     return out.filter((t) => t >= from && t < from + length).map((t) => t - from);
   };
@@ -301,7 +323,9 @@ function fit(g, measure, ticks, style, density, first) {
   const snare = (tick) => /[oOfdbx]/.test(measure.s[tick / per]);
   const crash = (tick) => /[cs]/.test(measure.hh[tick / per]);
   const free = (tick) => density >= STYLES[style].rolling || !snare(tick);
-  const wanted = new Set(ticks);
+  const early = isTriplet(g.div) && g.div !== 48 ? 8 : 6;
+  const dodge = (tick) => (STYLES[style].dodge && !free(tick) && tick >= early ? tick - early : tick);
+  const wanted = new Set(ticks.map(dodge));
   if (first) wanted.add(0);
   for (let tick = 0; tick < measureTicks(g); tick += per) if (crash(tick)) wanted.add(tick);
   const usable = [...wanted].filter((t) => t < measureTicks(g) && t % per === 0 && free(t)).sort((a, b) => a - b);

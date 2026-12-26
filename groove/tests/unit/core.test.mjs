@@ -273,3 +273,20 @@ test('djent : les roulements restent soudes, avec un trou entre deux', () => {
     }
   }
 });
+
+test('djent : un coup sous la caisse claire est joue une double plus tot', () => {
+  const g = empty(1);
+  const bare = (seed) => kickLines(g, [0], { style: 'djent', density: 0.3 }, seed)[0];
+  const hit = seedsOf('Boucle décalée').find((seed) => bare(seed)[10] === 'o' && bare(seed)[9] === '-');
+  g.measures[0].s = '----------O-----';
+  assert.equal(bare(hit).slice(9, 11), 'o-');
+});
+
+test('djent : le breakdown imprevisible ne se repete pas avant quatre mesures', () => {
+  const g = empty(8);
+  for (const seed of seedsOf('Breakdown imprévisible')) {
+    const lines = kickLines(g, [0, 1, 2, 3, 4, 5, 6, 7], { style: 'djent', density: 0.8 }, seed);
+    assert.deepEqual(lines.slice(4), lines.slice(0, 4));
+    assert.ok(new Set(lines.slice(0, 4)).size >= 3, lines.join(' '));
+  }
+});
