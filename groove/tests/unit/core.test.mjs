@@ -174,7 +174,7 @@ test('un fichier abime est redresse ou refuse', () => {
   assert.doesNotMatch(g.measures[0].hh, /</);
 });
 
-const { KICK_STYLES, STYLES, kickLines, newSeed } = await import(new URL('../../app/src/main/assets/www/js/kick.js', import.meta.url));
+const { KICK_STYLES, STYLES, familyName, kickLines, newSeed } = await import(new URL('../../app/src/main/assets/www/js/kick.js', import.meta.url));
 const kickModel = await import(new URL('../../app/src/main/assets/www/js/model.js', import.meta.url));
 const DENSITIES = [0, 0.25, 0.5, 0.75, 1];
 
@@ -228,13 +228,32 @@ test('grosse caisse generee : la densite etoffe le meme motif, le pied de charle
   assert.equal(newSeed(g, [0], { style: 'rock', density: 0.5 }), null);
 });
 
-test('djent : les groupes traversent la barre de mesure', () => {
-  const g = kickModel.newGroove({ tempo: 120 });
-  g.measures[0].s = '-'.repeat(16);
-  for (let i = 0; i < 4; i++) g.measures.push(structuredClone(g.measures[0]));
-  const text = kickLines(g, [0, 1, 2, 3, 4], { style: 'djent', density: 0 }, 1).join('');
-  const starts = [...text].flatMap((c, i) => (c === 'o' ? [i] : []));
-  const sizes = starts.slice(1).map((s, i) => s - starts[i]);
-  assert.ok(STYLES.djent.groups.some((groups) => sizes.every((size, i) => size === groups[i % groups.length])), sizes.join());
-  assert.ok(starts.some((s) => s % 16 && s > 16), text);
+const DJENT = STYLES.djent.families;
+const seedsOf = (name) => Array.from({ length: 200 }, (_, seed) => seed).filter((seed) => familyName('djent', seed) === name);
+const empty = (count, fields = { tempo: 120 }) => {
+  const g = kickModel.newGroove(fields);
+  g.measures[0].s = '-'.repeat(g.measures[0].s.length);
+  while (g.measures.length < count) g.measures.push(structuredClone(g.measures[0]));
+  return g;
+};
+
+test('djent : la boucle traverse les barres de mesure sans jamais se recaler', () => {
+  const g = empty(5);
+  const loops = DJENT.find((f) => f.name === 'Boucle décalée').groups;
+  for (const seed of seedsOf('Boucle décalée')) {
+    const text = kickLines(g, [0, 1, 2, 3, 4], { style: 'djent', density: 0 }, seed).join('');
+    const starts = [...text].flatMap((c, i) => (c === 'o' ? [i] : []));
+    const sizes = starts.slice(1).map((s, i) => s - starts[i]);
+    assert.ok(loops.some((groups) => sizes.every((size, i) => size === groups[i % groups.length])), sizes.join());
+  }
+});
+
+test('djent : quatre familles, dont des riffs impairs qui retombent sur le 1', () => {
+  for (const { name } of DJENT) assert.ok(seedsOf(name).length > 15, name);
+  const g = empty(8);
+  for (const seed of seedsOf('Riff impair')) {
+    const lines = kickLines(g, [0, 1, 2, 3, 4, 5, 6, 7], { style: 'djent', density: 0.5 }, seed);
+    assert.deepEqual(lines.slice(4), lines.slice(0, 4));
+    assert.notEqual(lines[0], lines[1], lines.join(' '));
+  }
 });

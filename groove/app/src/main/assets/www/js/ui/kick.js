@@ -1,6 +1,6 @@
 /** Feuille du generateur de grosse caisse : genre, densite, tirage. */
 import { stepTicks } from '../model.js';
-import { KICK_STYLES, hasKick, kickLines, newSeed } from '../kick.js';
+import { KICK_STYLES, familyName, hasKick, kickLines, newSeed } from '../kick.js';
 import { $, h, openSheet, toast } from './dom.js';
 import { session, store } from './session.js';
 
@@ -26,6 +26,7 @@ export function kickSheet(player) {
     const lines = kickLines(session.groove, where, options, seed);
     if (!hasKick(lines)) return;
     session.edit((g) => where.forEach((index, i) => (g.measures[index].k = lines[i])), merge);
+    describe(seed);
     drawn = { seed, indices: where.join(), lines: lines.join() };
   };
   const generate = () => {
@@ -57,7 +58,11 @@ export function kickSheet(player) {
     return row;
   };
   const hint = h('p', { class: 'hint', id: 'kick-hint' });
-  const describe = () => (hint.textContent = KICK_STYLES.find(([id]) => id === options.style)[2]);
+  /** Le genre, ou la famille du motif tire quand le genre en a plusieurs. */
+  const describe = (seed) => {
+    const name = seed != null && familyName(options.style, seed);
+    hint.textContent = name ? `Motif tiré : ${name.toLowerCase()}` : KICK_STYLES.find(([id]) => id === options.style)[2];
+  };
   describe();
   const styles = choice(KICK_STYLES.map(([id, name]) => [id, name, `kick-${id}`]), options.style, (style) => {
     options.style = style;

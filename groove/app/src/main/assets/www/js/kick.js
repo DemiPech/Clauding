@@ -15,6 +15,9 @@ import { TICKS, beatGroups, isTriplet, measureTicks, stepTicks } from './model.j
  * - `groups` : groupes qui se decalent contre la pulsation, en doubles croches ; `share` : part
  *   des tirages qui les emploient ; `fill` : part de chaque groupe jouee a la densite 1 ;
  *   `across` : les groupes traversent les barres de mesure au lieu de repartir sur le 1 ;
+ *   `reset` : mais ils y reviennent toutes les 1, 2 ou 4 mesures ; `riff` : longueurs de riff
+ *   decoupees au hasard en groupes ; `doubled` : densite ou les triples croches arrivent ;
+ * - `families` : plusieurs facons de jouer le genre, une par tirage, chacune avec ces champs ;
  * - `rolling` : densite a partir de laquelle la double pedale passe sous la caisse claire ;
  * - `feet` : ce que les pieds suivent, en secondes. `gap` : ecart minimal entre deux coups ;
  *   au-dela de `run` coups d'affilee, l'ecart doit etre d'au moins `steady`.
@@ -105,14 +108,27 @@ export const STYLES = {
   },
   djent: {
     name: 'Djent',
-    hint: 'Groupes de 5, 7 ou 9 qui traversent les mesures',
-    target: [0.4, 4.5],
-    share: 1,
-    groups: [[5], [7], [9], [11], [5, 7], [7, 7, 9], [5, 5, 7], [3, 5, 7], [9, 7]],
-    fill: 0.75,
-    across: true,
+    hint: 'Boucles décalées, riffs impairs, grooves troués, rafales',
     rolling: Infinity,
     feet: DOUBLE_PEDAL,
+    families: [
+      { name: 'Boucle décalée', weight: 7, fill: 0.75, across: true, groups: [[5], [7], [9], [11], [5, 7], [7, 7, 9], [5, 5, 7], [3, 5, 7], [9, 7]] },
+      // Un riff plus long, de longueur impaire, coupe net pour retomber sur le 1.
+      { name: 'Riff impair', weight: 5, fill: 0.8, across: true, reset: [2, 4], riff: [9, 11, 13, 15, 17, 19, 21, 23] },
+      // La caisse claire tient le temps, la grosse caisse suit la guitare et laisse des trous.
+      {
+        name: 'Groove troué', weight: 6, target: [0.3, 3.4], forms: ['ABAC', 'ABCB', 'ABCA', 'AABC', 'ABCC'],
+        cells: {
+          binary: [
+            [[], 5], [[0], 2], [[6], 3], [[18], 3], [[0, 6], 5], [[0, 18], 4], [[6, 12], 3], [[6, 18], 4], [[12, 18], 3],
+            [[0, 6, 18], 5], [[0, 12, 18], 2], [[6, 12, 18], 3], [[0, 6, 12], 2], [[0, 3, 6], 4], [[0, 3, 6, 18], 3], [[0, 6, 18, 21], 2], [[12, 15, 18], 3],
+          ],
+          ternary: [[[], 5], [[0], 2], [[8], 3], [[16], 3], [[0, 8], 4], [[8, 16], 4], [[0, 16], 2], [[0, 4, 8], 3], [[8, 12, 16], 3]],
+        },
+      },
+      // "Ta-ka, ta-ka" en trois contre quatre ; en triples croches, une herta continue.
+      { name: 'Rafales par trois', weight: 4, fill: 0.7, across: true, reset: [1, 2, 4], doubled: 0.3, groups: [[3], [3, 3, 3, 3, 4], [3, 3, 3, 3, 2, 2], [6, 3, 3, 4], [3, 3, 6, 4], [3, 3, 5]] },
+    ],
   },
   death: {
     name: 'Death',
@@ -154,10 +170,10 @@ const choose = (random, list) => list[Math.floor(random() * list.length)];
  * Le hasard de chaque figure (loi de Gumbel) est tire une fois : quand la densite monte,
  * la figure choisie ne peut que gagner des notes.
  */
-function drawCell(g, style, random) {
+function drawCell(g, spec, random) {
   const per = stepTicks(g);
   const ternary = isTriplet(g.div) && g.div !== 48;
-  const { cells: figures, target: range } = STYLES[style];
+  const { cells: figures, target: range } = spec;
   const cells = figures[ternary ? 'ternary' : 'binary']
     .map(([ticks, weight]) => [ticks, Math.log(weight) - Math.log(-Math.log(random() || 1e-9))])
     .filter(([ticks]) => ticks.every((t) => t % per === 0));
@@ -171,9 +187,9 @@ function drawCell(g, style, random) {
 }
 
 /** Figures en motif : chaque temps recoit A, B ou C. Un temps long est complete par la suite de la figure. */
-function motif(g, style, random) {
-  const form = choose(random, STYLES[style].forms ?? FORMS);
-  const cells = { A: drawCell(g, style, random), B: drawCell(g, style, random), C: drawCell(g, style, random) };
+function motif(g, spec, random) {
+  const form = choose(random, spec.forms ?? FORMS);
+  const cells = { A: drawCell(g, spec, random), B: drawCell(g, spec, random), C: drawCell(g, spec, random) };
   return (density) =>
     beatGroups(g.beats, g.unit).flatMap(([start, length], i) => {
       const cell = cells[form[i % 4]](density);
@@ -181,15 +197,26 @@ function motif(g, style, random) {
     });
 }
 
+/** Decoupe un riff en groupes de 2 a 5, les courts plus frequents. */
+function split(length, random) {
+  const out = [];
+  for (let left = length; left > 0; left -= out.at(-1)) {
+    const size = choose(random, [2, 2, 3, 3, 3, 4, 5]);
+    out.push(left - size === 1 ? size + 1 : Math.min(size, left));
+  }
+  return out;
+}
+
 /**
  * Groupes decales. Chaque longueur de groupe a son dessin, repris a chaque retour : le premier
  * coup d'abord, puis les autres dans un ordre tire une fois, que la densite devoile peu a peu.
  */
-function syncopated(g, style, random) {
-  const { groups: choices, fill, across } = STYLES[style];
+function syncopated(g, spec, random) {
+  const { fill, across } = spec;
   const ternary = isTriplet(g.div) && g.div !== 48;
   const unit = Math.max(ternary ? 8 : 6, stepTicks(g));
-  const groups = choose(random, choices);
+  const groups = spec.riff ? split(choose(random, spec.riff), random) : choose(random, spec.groups);
+  const reset = spec.reset ? choose(random, spec.reset) : Infinity;
   const orders = new Map();
   for (const size of groups) {
     if (orders.has(size)) continue;
@@ -198,25 +225,36 @@ function syncopated(g, style, random) {
     orders.set(size, [0, ...rest.sort((a, b) => b[1] - a[1]).map(([i]) => i)]);
   }
   // En triples croches, le premier coup de chaque groupe finit par se doubler.
-  const flamFrom = (unit / 2) % stepTicks(g) ? Infinity : 0.55 + 0.35 * random();
+  const doubledFrom = (unit / 2) % stepTicks(g) ? Infinity : (spec.doubled ?? 0.55) + 0.35 * random();
   const length = measureTicks(g);
   return (density, index = 0) => {
-    const from = across ? index * length : 0;
+    const from = across ? (index % reset) * length : 0;
     const out = [];
     for (let at = 0, i = 0; at < from + length; at += groups[i++ % groups.length] * unit) {
       const size = groups[i % groups.length];
       const count = 1 + Math.round((size - 1) * fill * density);
-      if (density >= flamFrom) out.push(at + unit / 2);
+      if (density >= doubledFrom) out.push(at + unit / 2);
       for (const step of orders.get(size).slice(0, count)) out.push(at + step * unit);
     }
     return out.filter((t) => t >= from && t < from + length).map((t) => t - from);
   };
 }
 
-/** Un dessin complet : (densite, rang de la mesure) -> tics dans la mesure. */
+/** Un dessin complet : `at(densite, rang de la mesure)` donne les tics dans la mesure. */
 function design(g, style, random) {
-  return random() < STYLES[style].share ? syncopated(g, style, random) : motif(g, style, random);
+  const spec = family(style, random);
+  const grouped = random() < (spec.share ?? (spec.cells ? 0 : 1));
+  return { across: grouped && !!spec.across, at: (grouped ? syncopated : motif)(g, spec, random) };
 }
+
+function family(style, random) {
+  const { families } = STYLES[style];
+  let left = random() * (families?.reduce((sum, f) => sum + f.weight, 0) ?? 0);
+  return families?.find((f) => (left -= f.weight) < 0) ?? STYLES[style];
+}
+
+/** Nom de la famille tiree par une graine, pour les genres qui en ont plusieurs. */
+export const familyName = (style, seed) => (STYLES[style].families ? family(style, seeded(seed)).name : null);
 
 const strength = (tick) => (tick % TICKS === 0 ? 3 : tick % 12 === 0 ? 2 : tick % 6 === 0 || tick % 8 === 0 ? 1 : 0);
 
@@ -271,15 +309,14 @@ function write(line, ticks, per) {
  */
 export function kickLines(g, indices, { style, density }, seed) {
   const random = seeded(seed);
-  const { across } = STYLES[style];
-  const base = design(g, style, random);
+  const { across, at } = design(g, style, random);
   const groups = beatGroups(g.beats, g.unit);
   const turn = groups.at(-1)[0];
   return indices.map((index, i) => {
     // Sur plusieurs mesures : meme dessin, avec une relance au dernier temps une fois sur deux.
-    const other = design(g, style, random)(density);
+    const other = design(g, style, random).at(density);
     const varied = !across && i % 2 === 1 && groups.length > 1;
-    const own = base(density, i);
+    const own = at(density, i);
     const ticks = varied ? [...own.filter((t) => t < turn), ...other.filter((t) => t >= turn)] : own;
     const measure = g.measures[index];
     return write(measure.k, fit(g, measure, ticks, style, density, i === 0 || !across), stepTicks(g));
