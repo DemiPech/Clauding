@@ -39,13 +39,20 @@ export class Player {
     this.onTempo = () => {};
   }
 
-  /** Charge la batterie, une seule fois. @returns {Promise<boolean>} faux s'il manque un son. */
-  load() {
-    this.loading ??= loadSounds().then((sounds) => {
+  /**
+   * Charge un kit, une seule fois ; l'ancien joue jusqu'a ce que le nouveau soit pret.
+   * @returns {Promise<boolean>} faux s'il manque un son.
+   */
+  load(kit = this.kit ?? 'acoustic') {
+    if (kit === this.kit) return this.loading;
+    this.kit = kit;
+    const loading = loadSounds(kit).then((sounds) => {
+      if (this.loading !== loading) return this.loading; // un autre kit a ete choisi entre-temps
       this.sounds = sounds;
       return [...sounds.values()].every((takes) => takes.length);
     });
-    return this.loading;
+    this.loading = loading;
+    return loading;
   }
 
   /** Branche la sortie : un limiteur doux, puis de la marge (il remonte lui-meme le niveau). */
@@ -57,7 +64,7 @@ export class Player {
     limiter.attack.value = 0.001;
     limiter.release.value = 0.12;
     const level = ctx.createGain();
-    level.gain.value = 0.65;
+    level.gain.value = 0.54;
     limiter.connect(level).connect(ctx.destination);
     this.out = limiter;
   }

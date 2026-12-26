@@ -218,12 +218,12 @@ app('telephone couche : la mesure tient sur une ligne', async (page) => {
 }, { viewport: { width: 844, height: 390 } });
 
 /** Rejoue un groove dans un contexte hors ligne : la vraie chaine sonore, sans haut-parleur. */
-app('le kit se charge et sonne : cale sur les temps, sans saturer', async (page) => {
-  const result = await page.evaluate(async () => {
+for (const kit of ['acoustic', 'metal']) app(`le kit ${kit} se charge et sonne : cale sur les temps, sans saturer`, async (page) => {
+  const result = await page.evaluate(async (kit) => {
     const { Player } = await import('/js/player.js');
     const { fromPreset, PRESETS } = await import('/js/presets.js');
     const player = new Player();
-    const complete = await player.load();
+    const complete = await player.load(kit);
     const g = fromPreset(PRESETS.find((p) => p.title.startsWith('Rock, grosse')));
     const ctx = new OfflineAudioContext(2, 48000 * 3, 48000);
     player.connect(ctx);
@@ -232,9 +232,22 @@ app('le kit se charge et sonne : cale sur les temps, sans saturer', async (page)
     const data = (await ctx.startRendering()).getChannelData(0);
     const level = (from, to) => data.subarray(from * 48000, to * 48000).reduce((max, v) => Math.max(max, Math.abs(v)), 0);
     return { complete, before: level(0, 0.09), beat: level(0.099, 0.13), snare: level(0.699, 0.73), peak: level(0, 3) };
-  });
+  }, kit);
   assert.equal(result.complete, true);
   assert.ok(result.before < 0.02, `silence avant le temps : ${result.before}`);
   assert.ok(result.beat > 0.2 && result.snare > 0.2, JSON.stringify(result));
   assert.ok(result.peak < 1, `crete : ${result.peak}`);
+});
+
+app('choisir un kit : retenu au lancement suivant', async (page) => {
+  const asked = [];
+  page.on('request', (r) => r.url().includes('/kit/') && asked.push(r.url()));
+  await page.click('#more-btn');
+  await page.click('#menu-kit');
+  await page.click('#kit-metal');
+  await page.reload();
+  await page.waitForSelector('.cell');
+  await page.click('#more-btn');
+  assert.match(await page.textContent('#menu-kit'), /Métal/);
+  assert.ok(asked.some((url) => url.includes('/kit/metal/kick1.ogg')));
 });

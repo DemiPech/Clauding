@@ -8,9 +8,9 @@ const { parseGrooveUrl, grooveToUrl } = await import(`${js}/gs-url.js`);
 const { rhythm, engrave } = await import(`${js}/notation.js`);
 const { tickStretch, clickAt } = await import(`${js}/timing.js`);
 const { grooveToMidi } = await import(`${js}/midi.js`);
-const { KIT } = await import(`${js}/kit.js`);
+const { KITS } = await import(`${js}/kit.js`);
 const { PRESETS, fromPreset, starter } = await import(`${js}/presets.js`);
-const { CLICKS, SOUND_NAMES, VOICES } = await import(`${js}/sounds.js`);
+const { CLICKS, KIT_CHOICES, SOUND_NAMES, VOICES } = await import(`${js}/sounds.js`);
 
 const make = (fields, ...measures) => {
   const g = M.newGroove(fields);
@@ -157,8 +157,11 @@ test('MIDI : en-tete, longueur de piste et nombre de notes', () => {
 
 test('chaque frappe a un son, chaque son a ses fichiers', () => {
   for (const lane of M.LANES) if (!lane.silent) for (const [char] of lane.marks) for (const [name] of VOICES[lane.id][char]) assert.ok(SOUND_NAMES.includes(name));
-  const expected = Object.entries(KIT).flatMap(([name, takes]) => takes.map((_, i) => `${name}${i + 1}.ogg`));
-  assert.deepEqual(fs.readdirSync(new URL('../../app/src/main/assets/www/kit', import.meta.url)).sort(), expected.sort());
+  assert.deepEqual(KIT_CHOICES.map(([id]) => id).sort(), Object.keys(KITS).sort());
+  for (const [kit, sounds] of Object.entries(KITS)) {
+    const expected = Object.entries(sounds).flatMap(([name, takes]) => takes.map((_, i) => `${name}${i + 1}.ogg`));
+    assert.deepEqual(fs.readdirSync(new URL(`../../app/src/main/assets/www/kit/${kit}`, import.meta.url)).sort(), expected.sort());
+  }
   for (const make of Object.values(CLICKS)) assert.ok(make(48000).every((v) => Math.abs(v) <= 1));
 });
 

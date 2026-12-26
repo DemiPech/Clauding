@@ -21,6 +21,9 @@ export const PRESETS = [
   preset('Reggae one drop', ['Reggae'], { tempo: 76, div: 12 }, ['x-xx-xx-xx-x', '------x-----', '------o-----']),
   preset('6/8 lent', ['Ballade'], { tempo: 66, beats: 6, unit: 8 }, ['x-x-x-x-x-x-', '------O-----', 'o---------o-']),
   preset('7/8 en 2+2+3', ['Impair'], { tempo: 130, div: 8, beats: 7, unit: 8 }, ['xxxxxxx', '--O---O', 'o---o--']),
+  preset('Métal, double pédale', ['Métal'], { tempo: 150 }, ['c---r---r---r---', '----O-------O---', 'oooooooooooooooo'], ['r---r---r---r---', '----O-------O---', 'oooooooooooooooo']),
+  preset('Blast beat', ['Métal'], { tempo: 190 }, ['r-r-r-r-r-r-r-r-', '-O-O-O-O-O-O-O-O', 'o-o-o-o-o-o-o-o-']),
+  preset('D-beat', ['Métal', 'Punk'], { tempo: 180, div: 8 }, ['oooooooo', '--O---O-', 'o--o-o--']),
   preset('Tom groove', ['Rock'], { tempo: 104 }, ['----------------', '----O-------O---', 'o-----o-o-----o-', { t4: 'o-oo--o-o-oo--o-', t1: '-----o-------o--' }]),
 ];
 

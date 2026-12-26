@@ -2,6 +2,7 @@
 import { PRACTICE_DEFAULTS, Player } from '../player.js';
 import { keepAwake, takeSharedText } from '../bridge.js';
 import { isEmpty, newGroove } from '../model.js';
+import { KIT_CHOICES } from '../sounds.js';
 import { $, closeSheet, icon, openMenu, toast } from './dom.js';
 import { goToMeasure, highlight, isFollowing, renderEditor, setFollowing, setupEditor } from './editor.js';
 import { detailsSheet, guard, hideLibrary, openFromText, saveCopy, saveGroove, setupLibrary, showLibrary } from './library.js';
@@ -83,9 +84,28 @@ function render() {
   renderTransport();
 }
 
+/** Le kit choisi, ou l'acoustique si le reglage ne correspond plus a rien. */
+const kitName = () => (KIT_CHOICES.find(([id]) => id === settings.kit) ?? KIT_CHOICES[0])[0];
+
+async function loadKit(id) {
+  if (!(await player.load(id))) toast("Certains sons de batterie n'ont pas pu être chargés");
+}
+
+function kitMenu() {
+  openMenu(
+    'Sons de batterie',
+    KIT_CHOICES.map(([id, name, detail]) => [name, async () => {
+      store.saveSettings({ kit: id });
+      await loadKit(id);
+      player.preview('s', 'O');
+    }, { detail, current: id === kitName(), id: `kit-${id}` }]),
+  );
+}
+
 function moreMenu() {
   openMenu(session.groove.title || 'Nouveau groove', [
     ['Partager ou exporter', () => shareMenu(session.groove), { id: 'menu-share' }],
+    ['Sons de batterie', kitMenu, { id: 'menu-kit', detail: KIT_CHOICES.find(([id]) => id === kitName())[1] }],
     ['Titre, tags et notes', () => detailsSheet(session.groove, 'Titre, tags et notes', 'Valider', (fields) => session.edit((g) => Object.assign(g, fields))), { id: 'menu-details' }],
     ['Enregistrer une copie', saveCopy, { id: 'menu-copy' }],
     ['Nouveau groove vide', () => guard(() => (player.stop(), session.open(newGroove(), { saved: true }))), { id: 'menu-new' }],
@@ -160,7 +180,7 @@ window.__androidShared = () => {
   if (text) openFromText(text);
 };
 window.__androidShared();
-player.load().then((complete) => complete || toast("Certains sons de batterie n'ont pas pu être chargés"));
+loadKit(kitName());
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden') return;

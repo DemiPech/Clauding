@@ -1,0 +1,11 @@
+Sons de batterie de l'app Grooves
+
+acoustic/ : Virtuosity Drums, Versilian Studios, joue par Austin McMahon.
+  https://github.com/sfzinstruments/virtuosity_drums
+  Domaine public (CC0 1.0).
+
+metal/ : MuldjordKit v1.0, Lars Muldjord, pour DrumGizmo.
+  https://github.com/sfzinstruments/DrumGizmo.MuldjordKit
+  Creative Commons Attribution 4.0 International : https://creativecommons.org/licenses/by/4.0/
+  Modifications : choix de prises, mixage des micros, egalisation, compression, coupe,
+  montage du fla et du buzz, encodage Ogg Vorbis.

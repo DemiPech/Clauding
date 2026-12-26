@@ -35,7 +35,7 @@ export const LANES = [
       ['r', 'Ride'],
       ['b', 'Cloche de ride'],
       ['c', 'Crash'],
-      ['s', 'Stacker'],
+      ['s', 'Stacker ou china'],
       ['m', 'Cloche'],
       ['n', 'Clic'],
       ['N', 'Clic accentué'],

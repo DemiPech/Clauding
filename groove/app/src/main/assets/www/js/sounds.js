@@ -2,7 +2,7 @@
  * Les sons : la batterie est enregistree (dossier kit/, voir tools/build_kit.py),
  * le clic du metronome est calcule.
  */
-import { KIT } from './kit.js';
+import { KITS } from './kit.js';
 
 /** Un clic : une sinusoide breve dont la hauteur retombe aussitot. */
 function click(rate, seconds, base, decay, peak) {
@@ -21,14 +21,27 @@ export const CLICKS = {
   clickAccent: (rate) => click(rate, 0.06, 1720, 75, 0.85),
 };
 
-export const SOUND_NAMES = [...Object.keys(KIT), ...Object.keys(CLICKS)];
+/** Kits proposes. Un son absent d'un kit vient du kit acoustique. */
+export const KIT_CHOICES = [
+  ['acoustic', 'Acoustique', 'Naturel : jazz, funk, pop, rock. Virtuosity Drums, Versilian Studios (CC0)'],
+  ['metal', 'Métal', 'Double pédale, caisse claire puissante, china. D’après MuldjordKit, Lars Muldjord (CC BY 4.0)'],
+];
+
+/** Fichiers d'un kit : [son, attaques, dossier]. */
+export const kitFiles = (kit) =>
+  Object.keys(KITS.acoustic).map((name) => {
+    const from = KITS[kit]?.[name] ? kit : 'acoustic';
+    return [name, KITS[from][name], from];
+  });
+
+export const SOUND_NAMES = [...Object.keys(KITS.acoustic), ...Object.keys(CLICKS)];
 
 /**
- * Charge tous les sons : Map son -> [{ buffer, attack }]. Le decodage passe par un
+ * Charge un kit : Map son -> [{ buffer, attack }]. Le decodage passe par un
  * contexte hors ligne, donc sans ouvrir la sortie audio au lancement de l'app.
  * Un fichier illisible est saute : les autres prises du son prennent le relais.
  */
-export async function loadSounds() {
+export async function loadSounds(kit) {
   const decoder = new OfflineAudioContext(2, 1, 48000);
   const sounds = new Map();
   for (const [name, make] of Object.entries(CLICKS)) {
@@ -38,11 +51,11 @@ export async function loadSounds() {
     sounds.set(name, [{ buffer, attack: 0 }]);
   }
   await Promise.all(
-    Object.entries(KIT).map(async ([name, attacks]) => {
+    kitFiles(kit).map(async ([name, attacks, folder]) => {
       const takes = await Promise.all(
         attacks.map(async (attack, i) => {
           try {
-            const response = await fetch(`kit/${name}${i + 1}.ogg`);
+            const response = await fetch(`kit/${folder}/${name}${i + 1}.ogg`);
             return { buffer: await decoder.decodeAudioData(await response.arrayBuffer()), attack };
           } catch {
             return null;

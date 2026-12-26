@@ -53,10 +53,14 @@ Le code est original ; seul le format des liens vient de Groove Scribe. Les glyp
 partition sont extraits de la police Bravura (SIL OFL 1.1, `www/OFL.txt`) par
 `tools/extract_glyphs.py`.
 
-La batterie vient de [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums)
-(Versilian Studios, CC0), jouée par Austin McMahon. `tools/build_kit.py` choisit les prises,
-mélange les micros et règle les niveaux. Tom médium, tom grave et stacker sont dérivés
-d'autres éléments du kit, qui n'en a pas.
+Deux kits au choix (menu ⋯, Sons de batterie), assemblés par `tools/build_kit.py` :
+
+- **Acoustique** : [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums),
+  Versilian Studios, joué par Austin McMahon (CC0).
+- **Métal** : d'après [MuldjordKit](https://github.com/sfzinstruments/DrumGizmo.MuldjordKit),
+  Lars Muldjord ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), mixé pour l'app.
+  Deux grosses caisses alternées, china à la place du stacker. Le cross-stick, le charley au
+  pied et la cloche viennent du kit acoustique.
 
 ```bash
 cd tests && npm ci && npm test
