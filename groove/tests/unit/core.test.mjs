@@ -248,12 +248,25 @@ test('djent : la boucle traverse les barres de mesure sans jamais se recaler', (
   }
 });
 
-test('djent : quatre familles, dont des riffs impairs qui retombent sur le 1', () => {
+test('djent : toutes les familles sortent, et les riffs impairs retombent sur le 1', () => {
   for (const { name } of DJENT) assert.ok(seedsOf(name).length > 15, name);
-  const g = empty(8);
+  const g = empty(16);
+  const all = g.measures.map((_, i) => i);
   for (const seed of seedsOf('Riff impair')) {
-    const lines = kickLines(g, [0, 1, 2, 3, 4, 5, 6, 7], { style: 'djent', density: 0.5 }, seed);
-    assert.deepEqual(lines.slice(4), lines.slice(0, 4));
+    const lines = kickLines(g, all, { style: 'djent', density: 0.5 }, seed);
+    assert.deepEqual(lines.slice(8), lines.slice(0, 8));
     assert.notEqual(lines[0], lines[1], lines.join(' '));
+  }
+});
+
+test('djent : les roulements restent soudes, avec un trou entre deux', () => {
+  const g = empty(1);
+  for (const seed of seedsOf('Roulements')) {
+    for (const density of DENSITIES) {
+      const [text] = kickLines(g, [0], { style: 'djent', density }, seed);
+      assert.match(text, /^o/);
+      assert.match(text, /-/);
+      if (density === 1) assert.doesNotMatch(text.slice(0, 12), /--o/, text);
+    }
   }
 });

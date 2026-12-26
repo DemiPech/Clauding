@@ -15,8 +15,9 @@ import { TICKS, beatGroups, isTriplet, measureTicks, stepTicks } from './model.j
  * - `groups` : groupes qui se decalent contre la pulsation, en doubles croches ; `share` : part
  *   des tirages qui les emploient ; `fill` : part de chaque groupe jouee a la densite 1 ;
  *   `across` : les groupes traversent les barres de mesure au lieu de repartir sur le 1 ;
- *   `reset` : mais ils y reviennent toutes les 1, 2 ou 4 mesures ; `riff` : longueurs de riff
- *   decoupees au hasard en groupes ; `doubled` : densite ou les triples croches arrivent ;
+ *   `reset` : mais ils y reviennent toutes les 1, 2, 4 ou 8 mesures ; `riff` : longueurs de riff
+ *   decoupees au hasard en groupes ;
+ *   `solid` : les coups d'un groupe se suivent sans trou, en roulement ; `doubled` : densite ou les triples croches arrivent ;
  * - `families` : plusieurs facons de jouer le genre, une par tirage, chacune avec ces champs ;
  * - `rolling` : densite a partir de laquelle la double pedale passe sous la caisse claire ;
  * - `feet` : ce que les pieds suivent, en secondes. `gap` : ecart minimal entre deux coups ;
@@ -108,13 +109,16 @@ export const STYLES = {
   },
   djent: {
     name: 'Djent',
-    hint: 'Boucles décalées, riffs impairs, grooves troués, rafales',
+    hint: 'Boucles décalées, longs riffs impairs, roulements, grooves troués',
     rolling: Infinity,
     feet: DOUBLE_PEDAL,
     families: [
-      { name: 'Boucle décalée', weight: 7, fill: 0.75, across: true, groups: [[5], [7], [9], [11], [5, 7], [7, 7, 9], [5, 5, 7], [3, 5, 7], [9, 7]] },
-      // Un riff plus long, de longueur impaire, coupe net pour retomber sur le 1.
-      { name: 'Riff impair', weight: 5, fill: 0.8, across: true, reset: [2, 4], riff: [9, 11, 13, 15, 17, 19, 21, 23] },
+      { name: 'Boucle décalée', weight: 7, fill: 0.75, across: true, groups: [[5], [7], [4, 3], [9], [11], [5, 7], [7, 7, 9], [5, 5, 7], [3, 5, 7], [9, 7]] },
+      // Un riff plus long que la mesure, sous des mains qui restent a 4/4, coupe pour retomber
+      // sur le 1. Meshuggah : 25 doubles croches (Rational Gaze), 17 croches (Do Not Look Down).
+      { name: 'Riff impair', weight: 5, fill: 0.8, across: true, reset: [2, 4, 8], riff: [11, 13, 15, 17, 19, 21, 23, 25, 25, 34, 34] },
+      // Un roulement court, un long, un trou entre les deux, sans respecter la barre (Monuments, Regenerate).
+      { name: 'Roulements', weight: 4, fill: 0.8, across: true, reset: [1, 2, 4], solid: true, groups: [[5, 8], [6, 9], [4, 7], [5, 5, 8], [8, 5, 3], [4, 4, 7], [6, 10]] },
       // La caisse claire tient le temps, la grosse caisse suit la guitare et laisse des trous.
       {
         name: 'Groove troué', weight: 6, target: [0.3, 3.4], forms: ['ABAC', 'ABCB', 'ABCA', 'AABC', 'ABCC'],
@@ -197,11 +201,11 @@ function motif(g, spec, random) {
     });
 }
 
-/** Decoupe un riff en groupes de 2 a 5, les courts plus frequents. */
+/** Decoupe un riff en groupes de 2 a 7, surtout de 3 et 4. */
 function split(length, random) {
   const out = [];
   for (let left = length; left > 0; left -= out.at(-1)) {
-    const size = choose(random, [2, 2, 3, 3, 3, 4, 5]);
+    const size = choose(random, [2, 3, 3, 3, 4, 4, 5, 6]);
     out.push(left - size === 1 ? size + 1 : Math.min(size, left));
   }
   return out;
@@ -221,7 +225,7 @@ function syncopated(g, spec, random) {
   for (const size of groups) {
     if (orders.has(size)) continue;
     // Le coup voisin du premier sort souvent en tete : "ta-ka" plutot que des notes isolees.
-    const rest = Array.from({ length: size - 1 }, (_, i) => [i + 1, random() * (i ? 1 : 2)]);
+    const rest = Array.from({ length: size - 1 }, (_, i) => [i + 1, spec.solid ? -i : random() * (i ? 1 : 2)]);
     orders.set(size, [0, ...rest.sort((a, b) => b[1] - a[1]).map(([i]) => i)]);
   }
   // En triples croches, le premier coup de chaque groupe finit par se doubler.
