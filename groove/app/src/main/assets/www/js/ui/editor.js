@@ -33,10 +33,13 @@ function renderScore() {
   if (key !== scoreKey) {
     scoreKey = key;
     const score = $('#score');
+    const work = $('#work');
     const height = score.offsetHeight;
+    const scroll = work.scrollTop;
     score.innerHTML = engrave(session.groove, { width: width / 0.86 }).svg;
     // Un accent ou une ligne de plus agrandit la partition : la grille reste sous le doigt.
-    $('#work').scrollTop += score.offsetHeight - height;
+    // Position absolue : en bout de course, le navigateur a deja recale la page.
+    work.scrollTop = scroll + score.offsetHeight - height;
   }
   markCurrentMeasure();
 }
