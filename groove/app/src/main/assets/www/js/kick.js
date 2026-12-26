@@ -118,7 +118,7 @@ export const STYLES = {
       // sur le 1. Meshuggah : 25 doubles croches (Rational Gaze), 17 croches (Do Not Look Down).
       { name: 'Riff impair', weight: 5, fill: 0.8, across: true, reset: [2, 4, 8], riff: [11, 13, 15, 17, 19, 21, 23, 25, 25, 34, 34] },
       // Un roulement court, un long, un trou entre les deux, sans respecter la barre (Monuments, Regenerate).
-      { name: 'Roulements', weight: 4, fill: 0.8, across: true, reset: [1, 2, 4], solid: true, groups: [[5, 8], [6, 9], [4, 7], [5, 5, 8], [8, 5, 3], [4, 4, 7], [6, 10]] },
+      { name: 'Roulements', weight: 4, fill: 0.8, across: true, reset: [1, 2, 4], solid: true },
       // La caisse claire tient le temps, la grosse caisse suit la guitare et laisse des trous.
       {
         name: 'Groove troué', weight: 6, target: [0.3, 3.4], forms: ['ABAC', 'ABCB', 'ABCA', 'AABC', 'ABCC'],
@@ -211,6 +211,13 @@ function split(length, random) {
   return out;
 }
 
+/** Deux ou trois groupes, trou compris : des roulements courts et un plus long. */
+function rolls(random) {
+  const short = choose(random, [4, 4, 5, 5, 6]);
+  const long = short + choose(random, [2, 3, 3, 4]);
+  return choose(random, [[short, long], [long, short], [short, short, long], [long, short, short], [short, long, long]]);
+}
+
 /**
  * Groupes decales. Chaque longueur de groupe a son dessin, repris a chaque retour : le premier
  * coup d'abord, puis les autres dans un ordre tire une fois, que la densite devoile peu a peu.
@@ -219,7 +226,7 @@ function syncopated(g, spec, random) {
   const { fill, across } = spec;
   const ternary = isTriplet(g.div) && g.div !== 48;
   const unit = Math.max(ternary ? 8 : 6, stepTicks(g));
-  const groups = spec.riff ? split(choose(random, spec.riff), random) : choose(random, spec.groups);
+  const groups = spec.riff ? split(choose(random, spec.riff), random) : spec.solid ? rolls(random) : choose(random, spec.groups);
   const reset = spec.reset ? choose(random, spec.reset) : Infinity;
   const orders = new Map();
   for (const size of groups) {

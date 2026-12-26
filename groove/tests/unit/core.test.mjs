@@ -261,12 +261,15 @@ test('djent : toutes les familles sortent, et les riffs impairs retombent sur le
 
 test('djent : les roulements restent soudes, avec un trou entre deux', () => {
   const g = empty(1);
+  const kinds = new Set(seedsOf('Roulements').map((seed) => kickLines(g, [0], { style: 'djent', density: 0.8 }, seed)[0]));
+  assert.ok(kinds.size >= 12, `${kinds.size} motifs`);
   for (const seed of seedsOf('Roulements')) {
     for (const density of DENSITIES) {
       const [text] = kickLines(g, [0], { style: 'djent', density }, seed);
       assert.match(text, /^o/);
       assert.match(text, /-/);
-      if (density === 1) assert.doesNotMatch(text.slice(0, 12), /--o/, text);
+      // Au plus dense : des roulements d'au moins 3 coups, separes d'une ou deux cases.
+      if (density === 1) assert.match(text, /^(o{3,}-{1,2})+o*$/);
     }
   }
 });
