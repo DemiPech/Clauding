@@ -1,19 +1,21 @@
 /**
  * Ce que l'app demande a Android (window.AndroidApp, voir MainActivity.java).
- * Hors de l'app (tests, navigateur), les fichiers vont dans localStorage.
+ * Dans un navigateur, les fichiers vont dans localStorage. Il est commun a tous les sites
+ * de la meme adresse (utilisateur.github.io) : d'ou le prefixe.
  */
+const PREFIX = 'grooves/';
 const native = () => window.AndroidApp;
 
 export function readFile(name) {
   if (native()) return native().readFile(name) ?? null;
-  return localStorage.getItem(name);
+  return localStorage.getItem(PREFIX + name);
 }
 
 /** @returns {boolean} vrai si le fichier est bien ecrit. */
 export function writeFile(name, content) {
   if (native()) return native().writeFile(name, content);
   try {
-    localStorage.setItem(name, content);
+    localStorage.setItem(PREFIX + name, content);
     return true;
   } catch {
     return false;
@@ -25,6 +27,7 @@ export function copyText(text) {
   else navigator.clipboard?.writeText(text);
 }
 
+export const isAndroid = () => !!native();
 export const canShare = () => !!native();
 export const shareText = (title, text) => native()?.shareText(title, text);
 export const keepAwake = (on) => native()?.keepAwake(on);

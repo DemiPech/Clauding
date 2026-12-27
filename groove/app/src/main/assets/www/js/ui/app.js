@@ -1,6 +1,6 @@
 /** Point d'entree : relie l'editeur, la lecture, la bibliotheque et Android. */
 import { PRACTICE_DEFAULTS, Player } from '../player.js';
-import { keepAwake, takeSharedText } from '../bridge.js';
+import { isAndroid, keepAwake, takeSharedText } from '../bridge.js';
 import { isEmpty, newGroove } from '../model.js';
 import { KIT_CHOICES } from '../sounds.js';
 import { $, closeSheet, icon, openMenu, toast } from './dom.js';
@@ -9,6 +9,7 @@ import { detailsSheet, guard, hideLibrary, openFromText, saveCopy, saveGroove, s
 import { practiceSheet, setTempo, tempoSheet } from './practice.js';
 import { session, store } from './session.js';
 import { shareMenu } from './share.js';
+import { hasKeyboard, setupShortcuts, shortcutsSheet } from './shortcuts.js';
 
 const player = new Player();
 const { settings } = store;
@@ -109,6 +110,7 @@ function moreMenu() {
     ['Sons de batterie', kitMenu, { id: 'menu-kit', detail: KIT_CHOICES.find(([id]) => id === kitName())[1] }],
     ['Titre, tags et notes', () => detailsSheet(session.groove, 'Titre, tags et notes', 'Valider', (fields) => session.edit((g) => Object.assign(g, fields))), { id: 'menu-details' }],
     ['Enregistrer une copie', saveCopy, { id: 'menu-copy' }],
+    hasKeyboard() && ['Raccourcis clavier', shortcutsSheet, { id: 'menu-shortcuts' }],
     ['Nouveau groove vide', () => guard(() => (player.stop(), session.open(newGroove(), { saved: true }))), { id: 'menu-new' }],
   ]);
 }
@@ -168,6 +170,7 @@ $('#practice-btn').onclick = () => practiceSheet(player, renderTransport);
 
 setupEditor(player);
 setupLibrary(player);
+setupShortcuts();
 session.onChange(render);
 session.restore();
 if (store.recovered) toast('Une partie de la bibliothèque était illisible. Une copie du fichier a été mise de côté.');
@@ -186,5 +189,6 @@ loadKit(kitName());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden') return;
   session.flushDraft();
-  player.stop();
+  // Sur ordinateur, on peut jouer avec le groove depuis une autre fenetre.
+  if (isAndroid() || !hasKeyboard()) player.stop();
 });

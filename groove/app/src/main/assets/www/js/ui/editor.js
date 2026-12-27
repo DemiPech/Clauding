@@ -231,6 +231,7 @@ function put(lane, step, char, merge) {
 }
 
 let gesture = null;
+let rightClick = false;
 
 function cellAt(x, y) {
   return document.elementFromPoint(x, y)?.closest?.('.cell');
@@ -240,6 +241,7 @@ function setupGestures() {
   const grid = $('#grid');
   grid.addEventListener('pointerdown', (event) => {
     const cell = event.target.closest('.cell');
+    rightClick = event.pointerType === 'mouse' && event.button === 2;
     if (!cell || gesture || event.button > 0) return;
     const { lane, step } = cell.dataset;
     const current = session.groove.measures[session.measure][lane][+step];
@@ -280,7 +282,15 @@ function setupGestures() {
   // Le doigt peut finir hors de la grille, qui est redessinee pendant le trait.
   window.addEventListener('pointerup', (event) => end(event, false));
   window.addEventListener('pointercancel', (event) => end(event, true));
-  grid.addEventListener('contextmenu', (event) => event.preventDefault());
+  // Clic droit : le choix de frappe de l'appui long. Le menu du doigt, lui, est ignore.
+  grid.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    const cell = rightClick && !gesture && event.target.closest('.cell');
+    rightClick = false;
+    if (!cell) return;
+    setActiveLane(cell.dataset.lane);
+    pickMark(cell.dataset.lane, +cell.dataset.step);
+  });
   // Clavier et lecteurs d'ecran : un clic sans pointeur.
   grid.addEventListener('click', (event) => {
     const cell = event.target.closest('.cell');

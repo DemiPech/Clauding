@@ -922,6 +922,50 @@ input[type='range'] {
   .cell { height: 52px; }
 }
 
+/* --- Ordinateur --- */
+
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover,
+  .menu button:hover {
+    background: var(--cell-beat);
+  }
+  .chip:hover,
+  .measure:not([aria-selected='true']):hover,
+  .cell:not([data-mark]):hover {
+    background: var(--line);
+  }
+}
+
+kbd {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+}
+
+@media (min-width: 1000px) and (min-height: 521px) {
+  #score { max-height: 44vh; }
+  .block { grid-template-columns: 74px repeat(var(--steps), minmax(0, 1fr)); }
+  .lane-label { font-size: 14px; }
+  #transport { justify-content: center; gap: 28px; }
+  #library { width: min(100%, 900px); margin: 0 auto; }
+  #new-btn { right: max(16px, calc(50vw - 434px)); }
+  /* La feuille s'ouvre sur le cote ; celle qui agit sur la partition ne cache rien. */
+  .panel {
+    left: auto;
+    right: 0;
+    width: 420px;
+    height: 100%;
+    max-height: none;
+    transform: none;
+    border-radius: 0;
+  }
+  body:has(.scrim.clear) #editor { margin-right: 420px; }
+}
+
 /* --- Impression : la partition seule --- */
 
 #print {

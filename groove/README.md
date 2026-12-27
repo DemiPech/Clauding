@@ -39,6 +39,18 @@ mesure, accélération progressive, mesures muettes, swing, tempo tapé.
 - Sauvegarde et restauration de toute la bibliothèque dans un fichier.
 - Import d'un lien Groove Scribe, collé ou partagé vers l'app ; export en lien, PDF, image, MIDI.
 
+## Sur ordinateur
+
+La même app dans un navigateur : <https://demipech.github.io/Clauding/>. Elle s'installe depuis
+Chrome ou Edge et marche hors ligne. Raccourcis clavier dans le menu ⋯ ; clic droit sur une
+case pour choisir la frappe.
+
+Les grooves restent dans le navigateur, à part de ceux du téléphone : pour les passer de l'un
+à l'autre, sauvegarder la bibliothèque dans un fichier et la restaurer.
+
+Le workflow publie le site sur la branche `gh-pages`, fabriquée par `tools/build_site.mjs` ;
+rien ne s'y modifie à la main. Dans *Settings > Pages* : *Deploy from a branch*, `gh-pages`, `/ (root)`.
+
 ## Code
 
 WebView et JavaScript sans dépendance, dans `app/src/main/assets/www/js` :
