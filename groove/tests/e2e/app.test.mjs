@@ -325,3 +325,20 @@ app('generer la grosse caisse : tirage, densite, annulation, notes a la main res
   await density(100);
   assert.equal(await line(page, 'k'), edited);
 });
+
+app('boucle parfaite : choisie, etendue a toutes les mesures, retenue', async (page) => {
+  await page.click('#measure-add');
+  await page.click('#measure-add');
+  await page.click('#kick-btn');
+  await page.click('#kick-rock');
+  assert.equal(await page.isVisible('#kick-family'), false);
+  await page.click('#kick-djent');
+  await page.selectOption('#kick-family', 'Boucle parfaite');
+  assert.equal(await page.getAttribute('#kick-all', 'aria-pressed'), 'true');
+  await page.click('#kick-generate');
+  assert.match(await page.textContent('#kick-hint'), /boucle parfaite \(\d+ doubles croches, \d+ tours/);
+  await page.click('#sheet-close');
+  await page.click('#kick-btn');
+  assert.equal(await page.inputValue('#kick-family'), 'Boucle parfaite');
+  assert.equal(await page.getAttribute('#kick-all', 'aria-pressed'), 'true');
+});

@@ -17,7 +17,7 @@ import { TICKS, beatGroups, isTriplet, measureTicks, stepTicks } from './model.j
  *   `across` : les groupes traversent les barres de mesure au lieu de repartir sur le 1 ;
  *   `reset` : mais ils y reviennent toutes les 1, 2, 4 ou 8 mesures ; `riff` : longueurs de riff
  *   decoupees au hasard en groupes ;
- *   `digits` : rafales et silences de longueurs quelconques ;
+ *   `closed` : la boucle se referme sur la longueur demandee ; `digits` : rafales et silences de longueurs quelconques ;
  *   `solid` : les coups d'un groupe se suivent sans trou, en roulement ; `doubled` : densite ou les triples croches arrivent ;
  * - `families` : plusieurs facons de jouer le genre, une par tirage, chacune avec ces champs ;
  * - `rolling` : densite a partir de laquelle la double pedale passe sous la caisse claire ;
@@ -116,6 +116,15 @@ export const STYLES = {
     dodge: true,
     feet: DOUBLE_PEDAL,
     families: [
+      // La boucle fait un nombre entier de tours sur les mesures choisies ; sinon seul le dernier change.
+      {
+        name: 'Boucle parfaite', weight: 6, fill: 0.75, across: true, closed: true,
+        groups: [
+          [3], [5], [6], [7], [4, 3], [9], [5, 4], [10], [3, 7], [3, 3, 4], [11], [6, 5], [5, 7], [7, 5], [9, 3], [3, 5, 4], [13], [3, 5, 5],
+          [5, 5, 4], [9, 5], [3, 5, 7], [5, 5, 7], [7, 5, 6], [7, 11], [7, 4, 8], [5, 7, 8], [7, 6, 7], [9, 11], [5, 7, 9], [9, 6, 7], [7, 7, 9],
+          [7, 9, 8], [5, 7, 5, 7], [11, 13], [7, 5, 4, 6, 3], [9, 4, 13], [9, 7, 5, 7], [11, 17],
+        ],
+      },
       { name: 'Boucle décalée', weight: 7, fill: 0.75, across: true, groups: [[5], [7], [4, 3], [9], [11], [5, 7], [7, 7, 9], [5, 5, 7], [3, 5, 7], [3, 5], [3, 5, 5], [9, 7]] },
       // Un riff plus long que la mesure, sous des mains qui restent a 4/4, coupe pour retomber
       // sur le 1. Meshuggah : 25 doubles croches (Rational Gaze), 17 croches (Do Not Look Down),
@@ -247,47 +256,103 @@ function grouped(spec, random) {
   return sizes.map((size) => ({ size, order: orders.get(size) }));
 }
 
+/** Au-dela de ce reste, on commence un tour de plus, coupe ; en dessous, on rallonge le dernier. */
+const STRETCH = 3;
+
+/**
+ * Une boucle qui se referme sur `steps` pas sans tomber juste sur la mesure. Toujours une
+ * longueur qui divise le total s'il y en a (5 sur 5 mesures de 16, 12 sur 3...) ; sinon le
+ * dernier tour absorbe le reste, comme Rational Gaze : cinq fois 25 et 3 de plus sur 8 mesures.
+ */
+function closedLoop(steps, measure, spec, random) {
+  const sum = (sizes) => sizes.reduce((a, b) => a + b, 0);
+  const possible = spec.groups
+    .map((sizes) => [sizes, sum(sizes)])
+    .filter(([, size]) => steps >= 2 * size && (steps === measure || measure % size));
+  const within = (most) => possible.filter(([, size]) => Math.min(steps % size, size - (steps % size)) <= most);
+  const options = [within(0), within(STRETCH), possible].find((list) => list.length) ?? [];
+  if (!options.length) return { groups: grouped({ groups: [[Math.ceil(steps)]] }, random), size: steps, turns: 1, rest: 0 };
+  const [sizes, size] = choose(random, options);
+  const loop = grouped({ groups: [sizes] }, random);
+  const turns = Math.floor(steps / size);
+  const rest = steps % size;
+  const groups = Array.from({ length: turns }, () => loop).flat();
+  const stretch = (by) => {
+    const { size: from, order } = groups.pop();
+    groups.push({ size: from + by, order: [...order, ...Array.from({ length: Math.ceil(by) }, (_, i) => from + i)] });
+  };
+  if (rest <= STRETCH) {
+    if (rest) stretch(rest);
+  } else {
+    let left = rest;
+    for (let i = 0; left > 0; i++) {
+      const group = loop[i];
+      if (left < 2) stretch(left);
+      else groups.push(group.size <= left ? group : { size: left, order: group.order.filter((step) => step < left) });
+      left -= group.size;
+    }
+  }
+  return { groups, size, turns: rest > STRETCH ? turns + 1 : turns, rest };
+}
+
 /**
  * Groupes decales. Chaque longueur de groupe a son dessin, repris a chaque retour : le premier
  * coup d'abord, puis les autres dans un ordre tire une fois, que la densite devoile peu a peu.
  */
-function syncopated(g, spec, random) {
+function syncopated(g, spec, random, count) {
   const { fill, across } = spec;
   const ternary = isTriplet(g.div) && g.div !== 48;
   const unit = Math.max(ternary ? 8 : 6, stepTicks(g));
   const length = measureTicks(g);
-  const reset = spec.reset ? choose(random, spec.reset) : Infinity;
-  const groups = spec.digits ? digits((reset * length) / unit, random) : grouped(spec, random);
+  const reset = spec.closed ? count : spec.reset ? choose(random, spec.reset) : Infinity;
+  const loop = spec.closed && closedLoop((count * length) / unit, length / unit, spec, random);
+  const groups = loop ? loop.groups : spec.digits ? digits((reset * length) / unit, random) : grouped(spec, random);
   // En triples croches, le premier coup de chaque groupe finit par se doubler.
   const doubledFrom = (unit / 2) % stepTicks(g) ? Infinity : (spec.doubled ?? 0.55) + 0.35 * random();
-  return (density, index = 0) => {
+  const at = (density, index = 0) => {
     const from = across ? (index % reset) * length : 0;
     const out = [];
-    for (let at = 0, i = 0; at < from + length; at += groups[i++ % groups.length].size * unit) {
+    for (let start = 0, i = 0; start < from + length; start += groups[i++ % groups.length].size * unit) {
       const { order } = groups[i % groups.length];
-      const count = 1 + Math.round((order.length - 1) * fill * density);
-      if (density >= doubledFrom) out.push(at + unit / 2);
-      for (const step of order.slice(0, count)) out.push(at + step * unit);
+      const hits = 1 + Math.round((order.length - 1) * fill * density);
+      if (density >= doubledFrom) out.push(start + unit / 2);
+      for (const step of order.slice(0, hits)) out.push(start + step * unit);
     }
     return out.filter((t) => t >= from && t < from + length).map((t) => t - from);
   };
+  return { at, loop: loop && { ...loop, unit } };
 }
 
-/** Un dessin complet : `at(densite, rang de la mesure)` donne les tics dans la mesure. */
-function design(g, style, random) {
-  const spec = family(style, random);
-  const grouped = random() < (spec.share ?? (spec.cells ? 0 : 1));
-  return { across: grouped && !!spec.across, at: (grouped ? syncopated : motif)(g, spec, random) };
+/**
+ * Un dessin complet pour `count` mesures : `at(densite, rang de la mesure)` donne les tics
+ * dans la mesure. `wanted` : nom de la famille voulue, au hasard sinon.
+ */
+function design(g, style, random, count, wanted) {
+  const spec = family(style, random, wanted);
+  if (random() < (spec.share ?? (spec.cells ? 0 : 1))) return { name: spec.name, across: !!spec.across, ...syncopated(g, spec, random, count) };
+  return { name: spec.name, across: false, at: motif(g, spec, random) };
 }
 
-function family(style, random) {
-  const { families } = STYLES[style];
-  let left = random() * (families?.reduce((sum, f) => sum + f.weight, 0) ?? 0);
-  return families?.find((f) => (left -= f.weight) < 0) ?? STYLES[style];
+function family(style, random, wanted) {
+  const { families = [] } = STYLES[style];
+  let left = random() * families.reduce((sum, f) => sum + f.weight, 0);
+  return families.find((f) => f.name === wanted) ?? families.find((f) => (left -= f.weight) < 0) ?? STYLES[style];
 }
 
-/** Nom de la famille tiree par une graine, pour les genres qui en ont plusieurs. */
-export const familyName = (style, seed) => (STYLES[style].families ? family(style, seeded(seed)).name : null);
+/** Familles d'un genre, vide s'il n'en a qu'une. */
+export const familyNames = (style) => (STYLES[style].families ?? []).map((f) => f.name);
+
+const UNIT_NAMES = { 6: 'doubles croches', 8: 'notes de triolet', 12: 'croches', 24: 'noires' };
+
+/** Ce qu'une graine a tire : { name, loop }, ou null pour un genre sans familles. */
+export function describeDraw(g, count, { style, family: wanted }, seed) {
+  if (!STYLES[style].families) return null;
+  const { name, loop } = design(g, style, seeded(seed), count, wanted);
+  if (!loop) return { name };
+  const { size, turns, rest, unit } = loop;
+  const last = rest === 0 ? '' : rest <= STRETCH ? ', le dernier rallongé' : ', le dernier raccourci';
+  return { name, loop: { size, turns, rest }, detail: `${size} ${UNIT_NAMES[unit] ?? 'pas'}, ${turns} tour${turns > 1 ? 's' : ''}${last}` };
+}
 
 const strength = (tick) => (tick % TICKS === 0 ? 3 : tick % 12 === 0 ? 2 : tick % 6 === 0 || tick % 8 === 0 ? 1 : 0);
 
@@ -340,16 +405,17 @@ function write(line, ticks, per) {
 
 /**
  * Lignes de grosse caisse pour les mesures `indices`, une par mesure.
- * @param {{ style: string, density: number }} options cle de STYLES ; densite de 0 (aere) a 1 (charge)
+ * @param {{ style: string, density: number, family?: string }} options cle de STYLES ; densite de 0 (aere) a 1 (charge) ;
+ * `family` : nom d'une famille du genre, au hasard sinon
  */
-export function kickLines(g, indices, { style, density }, seed) {
+export function kickLines(g, indices, { style, density, family: wanted }, seed) {
   const random = seeded(seed);
-  const { across, at } = design(g, style, random);
+  const { across, at } = design(g, style, random, indices.length, wanted);
   const groups = beatGroups(g.beats, g.unit);
   const turn = groups.at(-1)[0];
   return indices.map((index, i) => {
     // Sur plusieurs mesures : meme dessin, avec une relance au dernier temps une fois sur deux.
-    const other = design(g, style, random).at(density);
+    const other = design(g, style, random, indices.length, wanted).at(density);
     const varied = !across && i % 2 === 1 && groups.length > 1;
     const own = at(density, i);
     const ticks = varied ? [...own.filter((t) => t < turn), ...other.filter((t) => t >= turn)] : own;

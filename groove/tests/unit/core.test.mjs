@@ -174,7 +174,7 @@ test('un fichier abime est redresse ou refuse', () => {
   assert.doesNotMatch(g.measures[0].hh, /</);
 });
 
-const { KICK_STYLES, STYLES, familyName, kickLines, newSeed } = await import(new URL('../../app/src/main/assets/www/js/kick.js', import.meta.url));
+const { KICK_STYLES, STYLES, describeDraw, kickLines, newSeed } = await import(new URL('../../app/src/main/assets/www/js/kick.js', import.meta.url));
 const kickModel = await import(new URL('../../app/src/main/assets/www/js/model.js', import.meta.url));
 const DENSITIES = [0, 0.25, 0.5, 0.75, 1];
 
@@ -229,7 +229,7 @@ test('grosse caisse generee : la densite etoffe le meme motif, le pied de charle
 });
 
 const DJENT = STYLES.djent.families;
-const seedsOf = (name) => Array.from({ length: 200 }, (_, seed) => seed).filter((seed) => familyName('djent', seed) === name);
+const seedsOf = (name) => Array.from({ length: 200 }, (_, seed) => seed).filter((seed) => describeDraw(empty(1), 1, { style: 'djent' }, seed).name === name);
 const empty = (count, fields = { tempo: 120 }) => {
   const g = kickModel.newGroove(fields);
   g.measures[0].s = '-'.repeat(g.measures[0].s.length);
@@ -288,5 +288,33 @@ test('djent : le breakdown imprevisible ne se repete pas avant quatre mesures', 
     const lines = kickLines(g, [0, 1, 2, 3, 4, 5, 6, 7], { style: 'djent', density: 0.8 }, seed);
     assert.deepEqual(lines.slice(4), lines.slice(0, 4));
     assert.ok(new Set(lines.slice(0, 4)).size >= 3, lines.join(' '));
+  }
+});
+
+test('djent : la boucle parfaite se referme sur 1 a 16 mesures', () => {
+  const options = { style: 'djent', density: 0.5, family: 'Boucle parfaite' };
+  for (const fields of [{}, { beats: 3 }, { beats: 7, unit: 8 }, { beats: 5 }, { div: 12 }, { div: 8 }, { div: 32 }]) {
+    for (let count = 1; count <= 16; count++) {
+      const g = empty(count, { tempo: 90, ...fields });
+      const all = g.measures.map((_, i) => i);
+      const measure = kickModel.stepsPerMeasure(g);
+      let exact = 0;
+      for (let seed = 0; seed < 30; seed++) {
+        const { loop, detail } = describeDraw(g, count, options, seed);
+        const text = kickLines(g, all, options, seed).join('');
+        const where = `${JSON.stringify(fields)} ${count} mesures, ${detail} : ${text}`;
+        if (loop.turns < 2) continue;
+        // Une case de la grille par pas de la boucle, ou deux en triples croches.
+        const size = loop.size * (fields.div === 32 ? 2 : 1);
+        const same = loop.rest ? (loop.turns - 1) * size : text.length;
+        for (let i = 0; i < same; i++) assert.equal(text[i], text[i % size], where);
+        if (loop.rest === 0) {
+          assert.equal(text.length % size, 0, where);
+          exact++;
+        } else assert.notEqual(text.length % size, 0, where);
+        if (count > 1) assert.notEqual(measure % size, 0, where);
+      }
+      if (!fields.div && !fields.beats && ![1, 2, 4, 8, 16].includes(count)) assert.equal(exact, 30, `${count} mesures : ${exact} justes`);
+    }
   }
 });

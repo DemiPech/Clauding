@@ -23,8 +23,9 @@ s'installe par-dessus l'ancienne et garde les grooves.
 - **+** recopie la mesure affichée ; toucher la mesure active ouvre ses actions.
 - **Pistes** affiche les toms et le doigté.
 - **Générer** propose une grosse caisse dans le style choisi (rock, métal, thrash, metalcore,
-  hardcore, djent, death), accordée à la caisse claire, aux
-  crashs et au tempo. Le curseur aéré / dense étoffe ou allège le motif proposé.
+  hardcore, djent, death), accordée à la caisse claire, aux crashs et au tempo. Le curseur
+  aéré / dense étoffe ou allège le motif proposé. En djent, la « boucle parfaite » se décale
+  contre la mesure et retombe sur le 1 à la fin du groove.
 
 ## Travailler
 
